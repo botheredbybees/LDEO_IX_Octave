@@ -25,7 +25,7 @@
 
 ## Decisions made while planning (spec changes, applied in Task 1)
 
-1. **Example cast.** The spec's `examples/fake_cruise` becomes `examples/nuyina_202324050_006/`. No public cast is complete: the two AADC datasets have no raw LADCP files, and the Investigator IN2021_V04 cast cannot be used (its navigation does not cover the cast, `CHANGES.md`). Nuyina voyage 202324050 cast 006 is the smallest complete cast (LADCP 2 MB, CTD hex 4.6 MB, SADCP contour 156 KB, a navigation table). The data are not committed: they are a release asset. Publishing them needs AAD's agreement, which is Peter's call (Task 15).
+1. **Example cast (Peter, 2026-12-01).** The spec's `examples/fake_cruise` becomes `examples/p16n_2015_cast003/`: GO-SHIP P16N 2015 station 3, the public cast this project was developed and validated against, with LDEO's own archived solution (`003.nc`) as the external reference. The AADC datasets have no raw LADCP files and the Investigator IN2021_V04 cast's navigation does not cover the cast (`CHANGES.md`), so nothing else public was complete. Its CTD is a binary 24 Hz file, so the example ships a small adapter (`prepare_ctd.py`) that makes the 2 Hz CTD/navigation file. The data are a release asset, not committed. Nuyina cast 006 stays a private check that `ldeo-ix run` gives the same numbers as the old `process_cast.sh` and exercises the hex, SADCP and `zbottom` paths (Task 11, Part B).
 2. **`ldeo-ix build` needs a repository clone** (the Dockerfile and `ldeo_ix/` are not in the pip package). `pip install .` from the clone gives the command; `ldeo-ix build` finds the clone.
 3. **Patch series, not CHANGES.md parsing.** `patches/<series>/series` lists `replace|add|delete <path> <base sha256> <new sha256>`; the replacement files sit beside it. The build refuses a ref whose files do not match the recorded base hashes. `CHANGES.md` stays the human-readable list.
 4. **`ldeo-ix report`** shows cast, status, finish time, warning count, image id and upstream ref. Bottom depth and headline numbers are left out of v1 (no verified parse of the result files yet).
@@ -59,7 +59,7 @@ src/ldeo_ix_octave/
   cli.py           argparse, exit codes
 tests/             one test file per module, plus fakes.py, pd0_fixtures.py
 webapp/models.py, webapp/template_gen.py     (modify) named extra settings
-examples/nuyina_202324050_006/{cruise.yaml,README.md,reference/*.lad}
+examples/p16n_2015_cast003/{cruise.yaml,files.txt,prepare_ctd.py,README.md,reference/003.lad}
 docs/{quickstart,adapters,products}.md, docs/sops/*.md
 ```
 
@@ -194,7 +194,7 @@ Expected: 2 passed.
 
 - [ ] **Step 5: Update the spec with the six decisions above**
 
-Edit the spec: in "Documentation" replace `examples/fake_cruise` with `examples/nuyina_202324050_006` and say the data are a release asset; in "Commands" change the `report` row to the v1 columns, add "needs a clone" to `build`, say `pull IMAGE` is `docker pull`, and say `check` checks navigation coverage and the LADCP clock, not CTD time coverage; in "Architecture" replace "patches listed in `CHANGES.md` and applied by the build" with the patch series wording; in "Open questions" remove the example-cast and the `extra` list bullets' first half as decided. Set `Status: Approved (decisions of 2026-12-01 applied)`.
+Edit the spec: in "Documentation" replace `examples/fake_cruise` with `examples/p16n_2015_cast003` and say the data are a release asset and LDEO's solution is the reference; in "Commands" change the `report` row to the v1 columns, add "needs a clone" to `build`, say `pull IMAGE` is `docker pull`, and say `check` checks navigation coverage and the LADCP clock, not CTD time coverage; in "Architecture" replace "patches listed in `CHANGES.md` and applied by the build" with the patch series wording; in "Open questions" remove the example-cast and the `extra` list bullets' first half as decided. Set `Status: Approved (decisions of 2026-12-01 applied)`.
 
 - [ ] **Step 6: Commit**
 
@@ -901,8 +901,8 @@ def time_span(path):
 
 - [ ] **Step 5: Sanity-check on a real file (read only)**
 
-Run: `.venv312/bin/python -c "from ldeo_ix_octave import pd0; print(pd0.time_span('nuyina_data/202324050_006/ladcp/2324050_006_down_ladcp.000'))"`
-Expected: first ensemble about `2024-06-17 08:1x`, last about `08:4x`, bracketing the cast's profile start `08:14:39` and end `08:41:49` (from the cast's `.txt`). If not, fix the clock offsets before continuing.
+Run: `.venv312/bin/python -c "from ldeo_ix_octave import pd0; print(pd0.time_span('/home/bbb/sourcecode/Nuyina/LADCP/test_data/2015_P16N/003DL000.000'))"`
+Expected: a first and last ensemble time on 2015-04-11 about three hours apart (the cast is about 3.1 h long). If not, fix the clock offsets before continuing. (Also try `nuyina_data/202324050_006/ladcp/2324050_006_down_ladcp.000`: first and last should bracket the profile start `08:14:39` and end `08:41:49` in that cast's `.txt`.)
 
 - [ ] **Step 6: Commit**
 
@@ -1036,6 +1036,12 @@ def test_nav_with_a_text_row_names_the_line(tmp_path):
 def test_nav_that_ends_before_the_cast_does(tmp_path):
     cruise = build(tmp_path, nav_rows=[f"{t} -63.5 141.2" for t in range(-100, 1000, 10)])
     assert any("navigation covers" in m for m in messages(checks.check_cruise(cruise)))
+
+
+def test_nav_that_ends_within_a_second_of_the_cast_end_is_fine(tmp_path):
+    # the last CTD scan is the cast end only to within rounding
+    cruise = build(tmp_path, nav_rows=[f"{t} -63.5 141.2" for t in (-5, 0, 1000, 2699.5)])
+    assert checks.check_cruise(cruise) == []
 
 
 def test_nav_coverage_uses_the_header_lines(tmp_path):
@@ -1225,7 +1231,7 @@ def _check_nav(cast, path) -> list:
         return out
     duration = (cast.end - cast.start).total_seconds()
     low, high = min(times), max(times)
-    if low > 0 or high < duration:
+    if low > 1 or high < duration - 1:
         out.append(Problem("error", cast.station,
                            f"navigation covers {low:.0f} to {high:.0f} s from time.start but the cast needs 0 to {duration:.0f} s"))
     elif high - low > duration + 4 * 3600:
@@ -2720,97 +2726,126 @@ git commit -m "ldeo-ix: check, run, report, form, pull and version on the comman
 
 ---
 
-### Task 11: Example cruise and the Docker end-to-end test
+### Task 11: Example cruise (GO-SHIP P16N 2015 cast 003) and the Docker end-to-end test
+
+The example is the cast the project was developed and validated against: GO-SHIP P16N 2015, station 3 (RB1503, NCEI accession 0221195, public). LDEO's own archived solution for it (`003.nc`, processed with IX_14beta) is the external reference. The raw files and the solution are in the sister project: `~/sourcecode/Nuyina/LADCP/test_data/2015_P16N/` (`003DL000.000`, `003UL000.000`, `003_01.cnv`, `003.nc`; sources and sizes in `LADCP/test_data/sources.md`). Two facts shape the task:
+- `003_01.cnv` is a **binary 24 Hz** Sea-Bird file with no latitude/longitude and no salinity column. LDEO's original `003.2Hz` is not available. The sister project's `octave_harness/make_2hz_ctd.py` makes an equivalent 11-column 2 Hz file (computes PSS-78 salinity, uses the recorded constant position). That derivation is an *adapter* step, so it ships with the example as `prepare_ctd.py` and is documented as one in `docs/adapters.md`.
+- The package has no shipboard ADCP input for this cast (the NCEI file is a NetCDF, which the package does not read), so the example has no SADCP. The SADCP path is covered by the private Nuyina check in Part B.
 
 **Files:**
-- Create: `examples/nuyina_202324050_006/cruise.yaml`, `examples/nuyina_202324050_006/README.md`, `examples/nuyina_202324050_006/reference/202324050_006.lad`, `scripts/make_example.sh`, `tests/test_docker_end_to_end.py`
+- Create: `examples/p16n_2015_cast003/{cruise.yaml,files.txt,prepare_ctd.py,README.md,reference/003.lad}`, `scripts/make_example.sh`, `tests/ldeo_reference.py`, `tests/test_docker_end_to_end.py`
+- Modify: `pyproject.toml` (the `dev` extra gains `netCDF4>=1.6` and `numpy>=1.24`)
 
 **Interfaces:**
-- Consumes: the built image `ldeo-ix-octave:ix15`; staging data in `nuyina_data/202324050_006/` (read only; never written).
-- Produces: the example folder layout `ladcp/ ctd/ nav/ codas/contour/` under an unpacked tarball; env var `LDEO_IX_EXAMPLE` pointing at the unpacked folder for the Docker test.
+- Consumes: the built image `ldeo-ix-octave:ix15`; `cli.main`.
+- Produces: the unpacked example layout `ladcp/ ctd/ reference_ldeo/003.nc cruise.yaml MANIFEST.sha256`; env var `LDEO_IX_EXAMPLE` (path of the unpacked folder) for the Docker test; `tests/ldeo_reference.compare(lad_path, nc_path) -> dict` with `n, rms_u, rms_v, max_u, max_v` (m/s, on the common depth levels).
 
-- [ ] **Step 1: Write `scripts/make_example.sh`** (it packs the example's input files; the tarball is never committed)
+**Part A: the public example**
 
-`scripts/make_example.sh`:
+- [ ] **Step 1: Write `scripts/make_example.sh`** (generic; the tarball is never committed)
+
 ```bash
 #!/usr/bin/env bash
-# Packs the example cast's input files into one tarball: scripts/make_example.sh SOURCE_STAGING_DIR OUT.tar.gz
-# SOURCE is a staging folder with ladcp/ ctd/ nav/ codas/ (the layout of nuyina_data/202324050_006).
+# Packs an example's input files into one tarball.
+# Usage: scripts/make_example.sh EXAMPLE_DIR STAGING_DIR OUT.tar.gz
+# EXAMPLE_DIR holds cruise.yaml and files.txt (one path per line, relative to STAGING_DIR).
 set -euo pipefail
-src=$(cd "$1" && pwd); out=$(realpath "$2"); tmp=$(mktemp -d); dest="$tmp/nuyina_202324050_006"
-mkdir -p "$dest/ladcp" "$dest/ctd" "$dest/nav" "$dest/codas/contour"
-cp "$src"/ladcp/2324050_006_down_ladcp.000 "$src"/ladcp/2324050_006_up_ladcp.000 "$dest/ladcp/"
-cp "$src"/ctd/202324050_006.hex "$src"/ctd/202324050_006.XMLCON "$dest/ctd/"
-cp "$src"/nav/202324050_006.navtable "$dest/nav/"
-cp "$src"/codas/contour/contour_xy.mat "$src"/codas/contour/contour_uv.mat "$dest/codas/contour/"
-cp "$(dirname "$0")/../examples/nuyina_202324050_006/cruise.yaml" "$dest/cruise.yaml"
+ex=$(cd "$1" && pwd); src=$(cd "$2" && pwd); out=$(realpath "$3"); name=$(basename "$ex")
+tmp=$(mktemp -d); dest="$tmp/$name"; mkdir -p "$dest"
+while read -r rel; do
+  [ -z "$rel" ] && continue
+  mkdir -p "$dest/$(dirname "$rel")"; cp "$src/$rel" "$dest/$rel"
+done < "$ex/files.txt"
+cp "$ex/cruise.yaml" "$dest/cruise.yaml"
 ( cd "$dest" && find . -type f ! -name MANIFEST.sha256 -print0 | sort -z | xargs -0 sha256sum > MANIFEST.sha256 )
-tar -C "$tmp" -czf "$out" nuyina_202324050_006
+tar -C "$tmp" -czf "$out" "$name"
 echo "wrote $out ($(du -h "$out" | cut -f1))"; sha256sum "$out"
 ```
 
-- [ ] **Step 2: Write `examples/nuyina_202324050_006/cruise.yaml`**
+- [ ] **Step 2: Write `examples/p16n_2015_cast003/prepare_ctd.py`**
 
-The values of `time`, `position` and `zbottom` come from the validated `nuyina_data/202324050_006/cast-config.json`. The CTD column numbers must be those of the converted file, so first convert and read the header:
+Copy `LADCP/octave_harness/make_2hz_ctd.py` and change only what is needed to make it a standalone command: `python3 prepare_ctd.py INPUT_003_01.cnv OUTPUT_003.2Hz` (replace the `REPO`-relative path constants with those two arguments, keep the docstring's caveats, keep the algorithm byte for byte). At the end it must print, in ISO 8601, the `time.start` and `time.end` that go with the file it wrote (the first and last scan time; field 1 of the output is elapsed seconds since the first scan). State at the top of the file what it is for, that it is an adapter and not part of the package, its dependencies (list the imports it really has), and that salinity is computed by PSS-78 because the cnv has none.
+Run:
 ```bash
-docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD/nuyina_data/202324050_006/ctd:/ctd_data:ro" -v "$TMPDIR/qc:/data" \
-  ldeo-ix-octave:ix15 python3 -c "from pathlib import Path; from webapp import quick_convert as q; print(q.convert(Path('/ctd_data/202324050_006.hex'), Path('/ctd_data/202324050_006.XMLCON'), Path('/data')))"
-grep -n '^# name\|^\*END\*' "$TMPDIR/qc/quick_convert/202324050_006.UNVALIDATED_QUICKCONVERT.cnv"
+S=~/sourcecode/Nuyina/LADCP/test_data/2015_P16N
+mkdir -p "$TMPDIR/p16n/ladcp" "$TMPDIR/p16n/ctd" "$TMPDIR/p16n/reference_ldeo"
+cp "$S"/003DL000.000 "$S"/003UL000.000 "$TMPDIR/p16n/ladcp/" && cp "$S"/003.nc "$TMPDIR/p16n/reference_ldeo/"
+.venv312/bin/python examples/p16n_2015_cast003/prepare_ctd.py "$S/003_01.cnv" "$TMPDIR/p16n/ctd/003.2Hz"
 ```
-`header_lines` is the line number of `*END*`; `time_field` is the column whose `# name` is the elapsed-seconds channel (`timeS`/`timeJ` family), `pressure_field` the `prdM`/`prDM` column, `temperature_field` `t090C`, `salinity_field` `sal00`. Write the file:
+Expected: it writes the file (about 22,000 rows of 11 numbers, the first field starting at 0) and prints the two times. If it needs a package `.venv312` lacks, install it into a scratch venv and say so in the file's header.
+
+- [ ] **Step 3: Write `examples/p16n_2015_cast003/cruise.yaml` and `files.txt`**
+
 ```yaml
-cruise: 202324050
+cruise: P16N_2015
 root: .
 defaults:
-  ctd: {header_lines: <END line>, time_field: <col>, pressure_field: <col>, temperature_field: <col>, salinity_field: <col>, badvals: -9.0e+99}
-  nav: {header_lines: 0, time_field: 1, lat_field: 2, lon_field: 3}
+  ctd: {header_lines: 0, fields_per_line: 11, time_field: 1, pressure_field: 2, temperature_field: 3, salinity_field: 4, badvals: -999, time_base: 0}
+  nav: {header_lines: 0, fields_per_line: 11, time_field: 1, lat_field: 10, lon_field: 11, time_base: 0}
 casts:
-  - station: 6
-    name: 202324050_006
-    ladcp: {down: ladcp/2324050_006_down_ladcp.000, up: ladcp/2324050_006_up_ladcp.000}
-    ctd: {hex: ctd/202324050_006.hex, xmlcon: ctd/202324050_006.XMLCON}
-    nav: nav/202324050_006.navtable
-    sadcp: {contour_dir: codas/contour}
-    time: {start: 2024-06-17T08:08:07Z, end: 2024-06-17T09:00:57.667Z}
-    position: {lat: -42.559713, lon: 148.487358}
-    extra: {zbottom: 640.8}
+  - station: 3
+    name: "003"
+    ladcp: {down: ladcp/003DL000.000, up: ladcp/003UL000.000}
+    ctd: {cnv: ctd/003.2Hz}
+    nav: ctd/003.2Hz                   # the 2 Hz file also carries latitude and longitude (columns 10 and 11)
+    time: {start: <printed by prepare_ctd.py>, end: <printed by prepare_ctd.py>}
+    position: {lat: -15.498335, lon: -150.19699}
 ```
-Replace each `<...>` with the number read from the header, so the file has no angle brackets. The same numbers go into the legacy config of Step 4.
+Replace the two `<...>` with the ISO times the script printed, so the file has no angle brackets. (The older `examples/set_cast_params_P16N_example.m` has different time values because it was written for a differently derived file; do not copy them.) `files.txt` lists `ladcp/003DL000.000`, `ladcp/003UL000.000`, `ctd/003.2Hz`, `reference_ldeo/003.nc`, one per line.
+Note for `docs/products.md`: the job writes `p.ladcp_cast` equal to the station number; the value recorded by LDEO was 1. It only labels the output.
 
-- [ ] **Step 3: Pack the example and check it with the real command**
+- [ ] **Step 4: Pack, unpack and check**
 
 ```bash
-ls nuyina_data/202324050_006/codas/contour
-bash scripts/make_example.sh nuyina_data/202324050_006 "$TMPDIR/example.tar.gz"      # about 8 MB; copies cruise.yaml from Step 2
-mkdir -p "$TMPDIR/ex" && tar -C "$TMPDIR/ex" -xzf "$TMPDIR/example.tar.gz"
-.venv312/bin/ldeo-ix check -c "$TMPDIR/ex/nuyina_202324050_006/cruise.yaml"
+bash scripts/make_example.sh examples/p16n_2015_cast003 "$TMPDIR/p16n" "$TMPDIR/p16n.tar.gz"      # about 13 MB
+mkdir -p "$TMPDIR/ex" && tar -C "$TMPDIR/ex" -xzf "$TMPDIR/p16n.tar.gz"
+.venv312/bin/ldeo-ix check -c "$TMPDIR/ex/p16n_2015_cast003/cruise.yaml"
 ```
-Expected: `checked 1 cast(s): 0 error(s), 0 warning(s)`. A warning about the LADCP file not covering the whole cast is acceptable only if the validated cast also had it; otherwise investigate the times.
+Expected: `checked 1 cast(s): 0 error(s), 0 warning(s)`. If the check says the LADCP files do not overlap the cast, compare the PD0 clock (`pd0.time_span`) with the CTD times: the LADCP clock may not be UTC. Then set `skip_clock_check: true` under `ladcp:` in this example **and** say why in its README; do not change the times to make the check pass.
 
-- [ ] **Step 4: Make the reference with the OLD path, then run the NEW path**
+- [ ] **Step 5: Run it, and compare with LDEO's own solution**
+
+`.venv312/bin/ldeo-ix run -c "$TMPDIR/ex/p16n_2015_cast003/cruise.yaml"` — expected `1 of 1 cast(s) processed`, the results folder owned by you.
+
+Write `tests/ldeo_reference.py`:
+```python
+"""Compare an ldeo-ix .lad profile with LDEO's archived solution (003.nc: u and v against z)."""
+import numpy as np
+
+
+def read_lad(path):
+    rows = []
+    for line in open(path, encoding="latin-1"):
+        parts = line.split()
+        if len(parts) == 4:
+            try:
+                rows.append([float(x) for x in parts])
+            except ValueError:
+                pass
+    return np.array(rows)
+
+
+def compare(lad_path, nc_path) -> dict:
+    import netCDF4
+    mine = read_lad(lad_path)
+    with netCDF4.Dataset(nc_path) as ds:
+        z, u, v = (np.ma.filled(ds[k][:].astype(float), np.nan) for k in ("z", "u", "v"))
+    pairs = [(i, int(np.nanargmin(abs(z - depth)))) for i, depth in enumerate(mine[:, 0]) if np.nanmin(abs(z - depth)) < 1.0]
+    du = np.array([mine[i, 1] - u[j] for i, j in pairs])
+    dv = np.array([mine[i, 2] - v[j] for i, j in pairs])
+    ok = ~(np.isnan(du) | np.isnan(dv))
+    du, dv = du[ok], dv[ok]
+    return {"n": int(ok.sum()), "rms_u": float(np.sqrt(np.mean(du ** 2))), "rms_v": float(np.sqrt(np.mean(dv ** 2))),
+            "max_u": float(np.max(abs(du))), "max_v": float(np.max(abs(dv)))}
+```
+Run: `PYTHONPATH=tests .venv312/bin/python -c "from ldeo_reference import compare; print(compare('$TMPDIR/ex/p16n_2015_cast003/results/003/V7/003.lad', '$TMPDIR/ex/p16n_2015_cast003/reference_ldeo/003.nc'))"`.
+If the variable names or units in `003.nc` differ from `z, u, v` in metres and m/s, read them with `ncdump -h` and fix the function, not the data. Write the numbers down: they go into the test (Step 6), `docs/products.md` and the example README as "agreement with LDEO's published solution (IX_14beta; ours is IX_15 under Octave)". If the RMS difference is larger than about 0.02 m/s, stop and investigate before going on (the sister project found differences of cm/s between versions; a larger one points to a wrong input, not a version difference).
+
+- [ ] **Step 6: Store the regression reference and write the Docker test**
 
 ```bash
-S="$TMPDIR/legacy" && rm -rf "$S" && mkdir -p "$S/data" && cp -r "$TMPDIR/ex/nuyina_202324050_006"/{ladcp,ctd,nav,codas} "$S/"
-python3 - "$S" <<'PY'
-import json, sys
-c = json.load(open("nuyina_data/202324050_006/cast-config.json"))
-c.pop("ctd_cnv"); c.pop("extra_params", None)
-c.update({"ctd_hex": "202324050_006.hex", "ctd_xmlcon": "202324050_006.XMLCON", "sadcp_contour_dir": "contour"})
-# ctd_* field numbers: copy the same numbers as in cruise.yaml
-json.dump(c, open(sys.argv[1] + "/cast-config.json", "w"), indent=2)
-PY
-bash scripts/process_cast.sh "$S" "$S/cast-config.json" ldeo-ix-octave:ix15
-.venv312/bin/ldeo-ix run -c "$TMPDIR/ex/nuyina_202324050_006/cruise.yaml"
-diff "$S/data/V7/202324050_006.lad" "$TMPDIR/ex/nuyina_202324050_006/results/202324050_006/V7/202324050_006.lad" && echo SAME
-```
-(Edit the generated legacy `cast-config.json` so its `ctd_*` numbers equal `cruise.yaml`'s. The legacy path cannot set `zbottom`, so for a like-for-like comparison run the new path once with the `extra:` line commented out and diff that; then restore it and expect only small differences below the bottom.)
-Expected: `SAME` for the like-for-like run (same image, same inputs, deterministic), the new run leaves `results/202324050_006/{V7/*.mat,V7/*.lad,run.log,set_cast_params.m,provenance.json,job.json}`, owned by you (not root), and `ldeo-ix report` shows `ok`. If `SAME` does not print, stop and find out why before going on: that is the "same numbers" requirement of the spec.
-
-- [ ] **Step 5: Store the reference and write the Docker test**
-
-```bash
-mkdir -p examples/nuyina_202324050_006/reference
-cp "$TMPDIR/ex/nuyina_202324050_006/results/202324050_006/V7/202324050_006.lad" examples/nuyina_202324050_006/reference/
+mkdir -p examples/p16n_2015_cast003/reference
+cp "$TMPDIR/ex/p16n_2015_cast003/results/003/V7/003.lad" examples/p16n_2015_cast003/reference/003.lad
 ```
 `tests/test_docker_end_to_end.py`:
 ```python
@@ -2822,55 +2857,76 @@ from pathlib import Path
 import pytest
 
 from ldeo_ix_octave import cli
+from ldeo_reference import compare, read_lad
 
 pytestmark = pytest.mark.docker
 EXAMPLE = os.environ.get("LDEO_IX_EXAMPLE")
-REFERENCE = Path(__file__).resolve().parents[1] / "examples" / "nuyina_202324050_006" / "reference" / "202324050_006.lad"
-
-
-def read_lad(path):
-    rows = []
-    for line in Path(path).read_text(encoding="latin-1").splitlines():
-        parts = line.split()
-        if len(parts) == 4:
-            try:
-                rows.append([float(x) for x in parts])
-            except ValueError:
-                pass
-    return rows
+REFERENCE = Path(__file__).resolve().parents[1] / "examples" / "p16n_2015_cast003" / "reference" / "003.lad"
+# Measured in Task 11 Step 5 against LDEO's archived solution: the measured RMS rounded up to the next 0.005 m/s.
+MAX_RMS_AGAINST_LDEO = 0.0   # replace 0.0 with that number when Step 5 is done (the test fails until you do)
 
 
 @pytest.mark.skipif(not EXAMPLE, reason="set LDEO_IX_EXAMPLE to the unpacked example folder")
-def test_the_example_cast_processes_and_matches_the_reference(tmp_path, capsys):
+def test_the_example_cast_processes_and_matches_the_references(tmp_path):
     work = tmp_path / "ex"
     shutil.copytree(EXAMPLE, work)
     assert cli.main(["run", "-c", str(work / "cruise.yaml")]) == 0
-    results = work / "results" / "202324050_006"
-    assert (results / "V7" / "202324050_006.mat").is_file()
+    results = work / "results" / "003"
+    assert (results / "V7" / "003.mat").is_file()
     record = json.loads((results / "provenance.json").read_text())
     assert record["exit_code"] == 0 and record["upstream"]["ref"].startswith("ecfda32") and record["image"]["id"].startswith("sha256:")
     assert all(record["inputs"].values()), "every input file must have a hash"
-    assert "p.zbottom = 640.8;" in record["set_cast_params"]["text"]
-    got, want = read_lad(results / "V7" / "202324050_006.lad"), read_lad(REFERENCE)
-    assert len(got) == len(want)
-    for (z, u, v, _), (z0, u0, v0, _) in zip(got, want):
-        assert z == z0 and abs(u - u0) < 0.005 and abs(v - v0) < 0.005
+    got, want = read_lad(results / "V7" / "003.lad"), read_lad(REFERENCE)
+    assert got.shape == want.shape
+    assert abs(got[:, 0] - want[:, 0]).max() == 0 and abs(got[:, 1:3] - want[:, 1:3]).max() < 0.005   # same code, same inputs
+    ldeo = compare(results / "V7" / "003.lad", work / "reference_ldeo" / "003.nc")
+    assert ldeo["rms_u"] < MAX_RMS_AGAINST_LDEO and ldeo["rms_v"] < MAX_RMS_AGAINST_LDEO
     assert os.stat(results / "provenance.json").st_uid == os.getuid()      # not root-owned
 ```
+Set `MAX_RMS_AGAINST_LDEO` to the Step 5 number (rounded up to the next 0.005) before running.
+Run: `LDEO_IX_EXAMPLE="$TMPDIR/ex/p16n_2015_cast003" PYTHONPATH=tests .venv312/bin/python -m pytest tests/test_docker_end_to_end.py -m docker -q` — expected 1 passed.
 
-- [ ] **Step 6: Run the Docker test**
-
-Run: `LDEO_IX_EXAMPLE="$TMPDIR/ex/nuyina_202324050_006" .venv312/bin/python -m pytest tests/test_docker_end_to_end.py -m docker -q`
-Expected: 1 passed (about 1 to 2 minutes).
-
-- [ ] **Step 7: Write `examples/nuyina_202324050_006/README.md`** (what the cast is: Nuyina voyage 202324050, station 6, 17 June 2024, Tasmanian waters, 640.8 m; where the tarball will be published; the SHA-256 of the tarball; how to unpack and run `ldeo-ix check` then `ldeo-ix run`; what `reference/202324050_006.lad` is and how it was made; the data's provenance and licence line left as `<to be set by Peter before release>` is NOT allowed: write "Released by the Australian Antarctic Division with this package; see NOTICE.md" only after Peter confirms, otherwise leave the README stating "data not yet released" and do not publish the tarball).
+- [ ] **Step 7: Write `examples/p16n_2015_cast003/README.md`** — what the cast is (GO-SHIP P16N 2015, RB1503, station 3; give the position and date the files show: latitude -15.50, longitude -150.20, 11 April 2015); where each file came from (the NCEI accession 0221195 archive paths in `LADCP/test_data/sources.md`; `003.nc` from the GO-SHIP processed-uv product named there); that `ctd/003.2Hz` is derived by `prepare_ctd.py` and how (PSS-78 salinity, constant position), and therefore what the example does and does not show; the agreement numbers from Step 5; how to unpack and run `ldeo-ix check` then `ldeo-ix run`; the tarball's SHA-256 (until release the README says "published with the 0.1.0 release"; Task 15 fills it in). For data terms, cite the NCEI accession and the GO-SHIP data policy page as the source; do not state a licence this package cannot verify.
 
 - [ ] **Step 8: Commit** (not the tarball, not `results/`)
 
 ```bash
-git add examples/nuyina_202324050_006 scripts/make_example.sh tests/test_docker_end_to_end.py
-git commit -m "Example cruise (Nuyina 202324050 cast 006) and a Docker end-to-end test against stored reference numbers"
+git add examples/p16n_2015_cast003 scripts/make_example.sh tests/ldeo_reference.py tests/test_docker_end_to_end.py pyproject.toml
+git commit -m "Example cruise (GO-SHIP P16N 2015 cast 003) with LDEO's own solution as the reference, and a Docker end-to-end test"
 ```
+
+**Part B: private equivalence check on Nuyina cast 006 (not published, not committed)**
+
+This is the spec's "same numbers as the old `process_cast.sh` path" requirement. It also exercises the hex conversion, the SADCP contour conversion and `extra: {zbottom}`, which the public example does not. Data: `nuyina_data/202324050_006/` (read only; never written).
+
+- [ ] **Step 9: Make a private cruise file** in `$TMPDIR/n006/cruise.yaml` (outside the repository) for Nuyina voyage 202324050 station 6, with `ctd: {hex: ctd/202324050_006.hex, xmlcon: ctd/202324050_006.XMLCON}`, `sadcp: {contour_dir: codas/contour}`, `nav: nav/202324050_006.navtable`, times and position from `nuyina_data/202324050_006/cast-config.json` (`time_start` 2024-06-17 08:08:07, `time_end` 09:00:57.667, lat -42.559713, lon 148.487358), `extra: {zbottom: 640.8}`, and `defaults.nav` `{header_lines: 0, time_field: 1, lat_field: 2, lon_field: 3}`. The `defaults.ctd` column numbers come from the converted file's header. Convert once:
+```bash
+docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD/nuyina_data/202324050_006/ctd:/ctd_data:ro" -v "$TMPDIR/qc:/data" ldeo-ix-octave:ix15 \
+  python3 -c "from pathlib import Path; from webapp import quick_convert as q; print(q.convert(Path('/ctd_data/202324050_006.hex'), Path('/ctd_data/202324050_006.XMLCON'), Path('/data')))"
+grep -n '^# name\|^\*END\*' "$TMPDIR/qc/quick_convert/202324050_006.UNVALIDATED_QUICKCONVERT.cnv"
+```
+`header_lines` is the line number of `*END*`; `time_field`, `pressure_field`, `temperature_field`, `salinity_field` are the columns whose `# name` is the elapsed-time, pressure (`prDM`), temperature (`t090C`) and salinity (`sal00`) channel. Copy the inputs into `$TMPDIR/n006/` as `ladcp/ ctd/ nav/ codas/contour/`.
+
+- [ ] **Step 10: Old path against new path**
+
+```bash
+S="$TMPDIR/legacy" && rm -rf "$S" && mkdir -p "$S/data" && cp -r "$TMPDIR/n006"/{ladcp,ctd,nav,codas} "$S/"
+python3 - "$S" <<'PY'
+import json, sys
+c = json.load(open("nuyina_data/202324050_006/cast-config.json"))
+c.pop("ctd_cnv"); c.pop("extra_params", None)
+c.update({"ctd_hex": "202324050_006.hex", "ctd_xmlcon": "202324050_006.XMLCON", "sadcp_contour_dir": "contour"})
+json.dump(c, open(sys.argv[1] + "/cast-config.json", "w"), indent=2)
+PY
+```
+Edit the legacy `cast-config.json` so its `ctd_*` numbers equal the private `cruise.yaml`'s, then:
+```bash
+bash scripts/process_cast.sh "$S" "$S/cast-config.json" ldeo-ix-octave:ix15
+sed -i '/zbottom/d' "$TMPDIR/n006/cruise.yaml"          # the old script cannot set zbottom: compare like with like first
+.venv312/bin/ldeo-ix run -c "$TMPDIR/n006/cruise.yaml"
+diff "$S/data/V7/202324050_006.lad" "$TMPDIR/n006/results/202324050_006/V7/202324050_006.lad" && echo SAME
+```
+Expected: `SAME` (same image, same inputs, deterministic). If not, stop and find out why before Task 15 removes `process_cast.sh`. Then restore `extra: {zbottom: 640.8}`, run again and confirm the profile differs only near the sea floor. Record the result (SAME, the date, the image id) in the Jira task and in `CHANGES.md` (Task 15).
 
 ---
 
@@ -2941,7 +2997,7 @@ def test_no_placeholder_text_is_left():
 
 - [ ] **Step 3: Write `README.md`** (rewrite the top, keep the existing Docker usage section under "Without the command: the web form and the old script")
 
-Must contain, in this order: what it is and is not (one paragraph each; "not MATLAB-identical, within 0.4 to 1.1 cm/s RMS of IX_15 results from MATLAB" taken from `CHANGES.md`); **Licence position** (MIT for the packaging only; `ldeo_ix/` is third-party code, see `NOTICE.md`); **Install** (`git clone`, `python3 -m venv .venv && . .venv/bin/activate && pip install .`, `ldeo-ix build`, Linux or macOS, Docker 24 or newer, Python 3.10 or newer; a "tried with" line giving the exact output of `docker --version` and `python3 --version` on the machine that ran Task 11); **Five-minute example** (download the example tarball, `tar xzf`, `cd nuyina_202324050_006`, `ldeo-ix check`, `ldeo-ix run`, `ldeo-ix report`, with the expected output of each as recorded in Task 11); **Your own cruise** (a minimal `cruise.yaml`, link to `docs/quickstart.md`); the exit codes; a table of the commands; links to `docs/`.
+Must contain, in this order: what it is and is not (one paragraph each; "not MATLAB-identical, within 0.4 to 1.1 cm/s RMS of IX_15 results from MATLAB" taken from `CHANGES.md`); **Licence position** (MIT for the packaging only; `ldeo_ix/` is third-party code, see `NOTICE.md`); **Install** (`git clone`, `python3 -m venv .venv && . .venv/bin/activate && pip install .`, `ldeo-ix build`, Linux or macOS, Docker 24 or newer, Python 3.10 or newer; a "tried with" line giving the exact output of `docker --version` and `python3 --version` on the machine that ran Task 11); **Five-minute example** (download the example tarball, `tar xzf`, `cd p16n_2015_cast003`, `ldeo-ix check`, `ldeo-ix run`, `ldeo-ix report`, with the expected output of each as recorded in Task 11); **Your own cruise** (a minimal `cruise.yaml`, link to `docs/quickstart.md`); the exit codes; a table of the commands; links to `docs/`.
 
 - [ ] **Step 4: Write `docs/quickstart.md`**
 
@@ -2949,7 +3005,7 @@ Sections: Before you start (what you need: LADCP down/up files, CTD hex+XMLCON o
 
 - [ ] **Step 5: Write `docs/adapters.md`**
 
-The adapter idea (the package never fetches data; an adapter is whatever turns your ship's data into the layout and the navigation table the package reads). The contract, restated from `docs/vessel-data-preparation.md`. The worked example: how AAD feeds Nuyina casts in: `scripts/gngga_to_navtable.py` (what it reads, what it writes, the `--cast-start` rule and `--window-hours`), where the other inputs come from on the ship (named in general terms; no internal addresses, credentials, or host names), and the lesson of the nav-time mismatch. An "Is your data like this?" checklist. Mark clearly that the Nuyina scripts are an example, not part of the package.
+The adapter idea (the package never fetches data; an adapter is whatever turns your ship's data into the layout and the navigation table the package reads). The contract, restated from `docs/vessel-data-preparation.md`. The worked example: how AAD feeds Nuyina casts in: `scripts/gngga_to_navtable.py` (what it reads, what it writes, the `--cast-start` rule and `--window-hours`), where the other inputs come from on the ship (named in general terms; no internal addresses, credentials, or host names), and the lesson of the nav-time mismatch. An "Is your data like this?" checklist. Add a second, smaller worked example: `examples/p16n_2015_cast003/prepare_ctd.py`, which turns a binary 24 Hz Sea-Bird `.cnv` (a format this package does not read) into the 2 Hz ASCII CTD/navigation file the package does read, and say what it had to assume (PSS-78 salinity, constant position). Mark clearly that the Nuyina scripts and `prepare_ctd.py` are examples, not part of the package.
 
 - [ ] **Step 6: Write `docs/products.md`**
 
@@ -2957,7 +3013,7 @@ Every file in `results/<cast>/` and `results/<cast>/V7/`, one line each: `job.js
 
 - [ ] **Step 7: Update `docs/vessel-data-preparation.md` and `CLAUDE.md`**
 
-In `docs/vessel-data-preparation.md`: replace the `cast-config.json` and `scripts/process_cast.sh` sections with the `cruise.yaml` equivalents and a short "Upgrading from `process_cast.sh`" mapping table (old JSON key to new YAML key). In `CLAUDE.md`: add rows to the layout table for `src/ldeo_ix_octave/`, `patches/`, `image.yaml`, `docs/sops/`, `examples/nuyina_202324050_006/`, and add the working conventions "run `tests/` from `.venv312`", "`ldeo_ix/` is rebuilt from upstream by the patch series: after any change to `ldeo_ix/` run `scripts/make_patches.py` and the network test", and "the in-image entrypoint `ldeo-ix-run` and `jobspec.job_for` are one schema: change both and `tests/test_image_run.py`".
+In `docs/vessel-data-preparation.md`: replace the `cast-config.json` and `scripts/process_cast.sh` sections with the `cruise.yaml` equivalents and a short "Upgrading from `process_cast.sh`" mapping table (old JSON key to new YAML key). In `CLAUDE.md`: add rows to the layout table for `src/ldeo_ix_octave/`, `patches/`, `image.yaml`, `docs/sops/`, `examples/p16n_2015_cast003/`, and add the working conventions "run `tests/` from `.venv312`", "`ldeo_ix/` is rebuilt from upstream by the patch series: after any change to `ldeo_ix/` run `scripts/make_patches.py` and the network test", and "the in-image entrypoint `ldeo-ix-run` and `jobspec.job_for` are one schema: change both and `tests/test_image_run.py`".
 
 - [ ] **Step 8: Run the doc tests that can pass now** — `.venv312/bin/python -m pytest tests/test_docs.py -q -k "command or flag or links or placeholder"` → pass.
 
@@ -2985,7 +3041,7 @@ git commit -m "Docs: README, quickstart, adapters and products for data officers
 
 - [ ] **Step 3: `prepare-your-data.md`** — the folder layout under `root:`; per input: where it comes from, format, how to tell it is right (open the first lines; the PD0 two-byte `7F7F` start can be seen with `xxd -l 2 file`); the navigation table (elapsed seconds from the cast start, lat, lon, all numeric, scoped to the cast plus about an hour); time and position of the cast (where to read them: LADCP deployment log, CTD file, eLog); bottom depth; then run `ldeo-ix check` and read it. Wrong: each `check` error from `src/ldeo_ix_octave/checks.py` with the fix, quoted from the real messages.
 
-- [ ] **Step 4: `convert-ctd-and-sadcp.md`** — what the two conversions are and that `run` does them for you (CTD hex plus XMLCON to a `.cnv`, named `UNVALIDATED_QUICKCONVERT` because it is a quick conversion, not a SeaBird-validated one; SADCP CODAS contour folder to the `.mat` LDEO_IX reads); how to see the converted files (`results/<cast>/quick_convert/`, `sadcp_convert/`); when to supply your own `.cnv` (`ctd: {cnv: ...}`) or SADCP `.mat` instead and how to set the column numbers (`grep -n '^# name\|^\*END\*'` as in Task 11); wrong: conversion errors from `webapp/quick_convert.py` and `webapp/sadcp_convert.py`.
+- [ ] **Step 4: `convert-ctd-and-sadcp.md`** — what the two conversions are and that `run` does them for you (CTD hex plus XMLCON to a `.cnv`, named `UNVALIDATED_QUICKCONVERT` because it is a quick conversion, not a SeaBird-validated one; SADCP CODAS contour folder to the `.mat` LDEO_IX reads); how to see the converted files (`results/<cast>/quick_convert/`, `sadcp_convert/`); when to supply your own `.cnv` (`ctd: {cnv: ...}`) or SADCP `.mat` instead and how to set the column numbers (`grep -n '^# name\|^\*END\*'` as in Task 11); wrong: conversion errors from `webapp/quick_convert.py` and `webapp/sadcp_convert.py`; a binary Sea-Bird `.cnv` is not read (point to the P16N adapter in `docs/adapters.md`).
 
 - [ ] **Step 5: `process-a-cast.md`** — one cast end to end: edit one entry of `cruise.yaml`, `ldeo-ix check --cast N`, `ldeo-ix run --cast N`, what the console shows, how long it takes (about a minute on the example), where the output is, `ldeo-ix report`. Restarting from a step (`--from-step K`, needs `results/<cast>/checkpoints/`). Wrong: `FAILED` with exit 1 (open `run.log`; the last 30 lines), exit 2 (the job was refused: the message names the field).
 
@@ -3053,7 +3109,7 @@ git commit -m "SOPs 7 to 12: web form, update the image, change the upstream ver
 
 ```bash
 .venv312/bin/python -m pytest tests webapp/tests magdec/test_magdec.py -q
-LDEO_IX_EXAMPLE="$TMPDIR/ex/nuyina_202324050_006" .venv312/bin/python -m pytest tests -m "docker or network" -q
+LDEO_IX_EXAMPLE="$TMPDIR/ex/p16n_2015_cast003" PYTHONPATH=tests .venv312/bin/python -m pytest tests -m "docker or network" -q
 ```
 Expected: everything passes, nothing skipped except the `docker` and `network` tests in the first command.
 
@@ -3072,7 +3128,7 @@ git commit -m "Release preparation for 0.1.0: retire process_cast.sh, CHANGES, C
 
 - [ ] **Step 6: STOP and hand Peter this list; do none of it without his go-ahead**
   1. `NOTICE.md` update citing the upstream maintainer's agreement, using wording Peter obtains from him (or a licence line added upstream). The text of `NOTICE.md` is not changed before that.
-  2. Whether AAD agrees to publish the example cast's data (Nuyina 202324050 cast 006) as a release asset.
+  2. The example's data terms: the README cites the NCEI accession (0221195) and the GO-SHIP data policy; Peter confirms that is enough to attach the tarball (it includes LDEO's published `003.nc`) to the GitHub release.
   3. `git push` of `master` to GitHub (the repository is public) and the `v0.1.0` tag.
   4. The GitHub release with the example tarball (SHA-256 in the release notes and in the example README).
   5. Registry publication of the image: not part of 0.1.0.
