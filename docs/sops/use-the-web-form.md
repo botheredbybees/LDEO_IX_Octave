@@ -27,6 +27,9 @@ Time: about 10 seconds to start the form; 10 to 15 minutes to fill in one cast t
   ```yaml
   cruise: form_test
   root: .
+  defaults:
+    ctd: {header_lines: 0, fields_per_line: 4, time_field: 1, pressure_field: 2, temperature_field: 3, salinity_field: 4}
+    nav: {header_lines: 0, fields_per_line: 3, time_field: 1, lat_field: 2, lon_field: 3}
   casts:
     - station: 1
       name: placeholder

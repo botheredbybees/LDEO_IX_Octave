@@ -146,27 +146,27 @@ cruise: myvessel_2024            # required: a name for the cruise (text)
 root: .                          # required: the folder that holds your data; relative to this file
 image: ldeo-ix-octave:ix15       # optional: the image tag (default ldeo-ix-octave:ix15)
 
-defaults:                        # optional: column descriptions shared by all casts
-  ctd:                           # columns of your CTD file (counted from 1)
-    header_lines: 283            #   lines to skip at the top
+defaults:                        # column descriptions shared by all casts (the CTD ones may instead be set in each cast)
+  ctd:                           # columns of your CTD file (counted from 1); all six keys that follow are required
+    header_lines: 283            #   lines to skip at the top (0 for none)
     fields_per_line: 19          #   columns in each data row
     time_field: 11               #   which column is time
     pressure_field: 2
     temperature_field: 3
     salinity_field: 5
-    badvals: -9.0e+99            #   missing-data flag; YAML needs the dot: -9.0e+99, not -9e99
-    time_base: 0                 #   0 = elapsed seconds since time.start; 1 = day of the year
-  nav:                           # columns of your navigation table
-    header_lines: 0
-    fields_per_line: 3
+    badvals: -9.0e+99            #   optional: missing-data flag; YAML needs the dot: -9.0e+99, not -9e99
+    time_base: 0                 #   optional: 0 = elapsed seconds since time.start (the default); 1 = day of the year
+  nav:                           # columns of your navigation table; the five keys up to lon_field are required
+    header_lines: 0              #   lines to skip at the top (0 for none)
+    fields_per_line: 3           #   columns in each row; every row must have exactly this many
     time_field: 1
     lat_field: 2
     lon_field: 3
-    time_base: 0
+    time_base: 0                 #   optional
     error: 30                    #   optional: navigation position error, default 30 (see the notes below)
 
 casts:                           # required: one entry per cast
-  - station: 12                  # required: whole number, 0 or more; no two casts may share it
+  - station: 12                  # required: whole number, 1 or more; no two casts may share it
     name: myvessel_012           # required: names results/<name>/ and the output files; letters, digits . _ -
     ladcp:
       down: ladcp/myvessel_012_down.000     # required: the down-looker PD0 file
@@ -200,7 +200,7 @@ Notes on the keys:
 - **`time.start` for hex input.** What I verified, on one instrument's output only: in a Sea-Bird `.hex` file the header line `* System UTC = Jun 17 2024 08:08:07` (in the converted `.cnv`, `# start_time = Jun 17 2024 08:08:07 [System UTC, first data scan.]`) gave exactly the `time.start` used for a Nuyina cast, and the log then reported a CTD-to-navigation time adjustment of only 3 seconds (`adjusting GPS time to CTD time (+3 seconds)`). In that converted file the time column (`timeS`, elapsed seconds) starts at 262.042 on the first data row, so the first data row is not at `time.start`. Read the line from your own file: `grep -a 'System UTC' file.hex` or `grep 'start_time' file.cnv`. Why a wrong value fails silently: with `time_base: 0`, `loadctd.m` adds `time.start` to the time column, then estimates a CTD-to-LADCP offset from when each reaches 90 % of its greatest depth and shifts the CTD time (and the navigation time) by it, without a warning. A wrong `time.start` is therefore partly absorbed rather than rejected, and `ldeo-ix check` does not look at the CTD time at all. What I could not establish is how large an error the offset estimate absorbs, or what other CTD software writes; check the log line above (it appears only when the CTD and navigation are different files) and the step 6 and 7 lines described in [products.md](products.md).
 - **Navigation time** with `time_base: 0` is elapsed seconds from `time.start`, and may be negative. `ldeo-ix check` tests that the table covers `0` to the cast duration (with one second of slack) and warns if the table's total span is longer than the cast duration plus eight hours. It does not test coverage when `time_base` is not 0.
 - **`nav.error`** (`error:` under `defaults.nav`, default 30): LDEO_IX divides twice this number by the profile duration in seconds to get the barotropic velocity error it prints, `2 x error / duration`. For the example, 2 x 30 / 11157 s gives the logged `Barotropic velocity error 0.0053778 [m/s]`, so the number is a distance in metres. Leave it at 30 unless you know your navigation's position error.
-- **`defaults:`** apply to every cast. A CTD column key set under a cast's own `ctd:` overrides the default for that cast. The navigation columns are set only in `defaults.nav`.
+- **`defaults:`** apply to every cast. A CTD column key set under a cast's own `ctd:` overrides the default for that cast. The navigation columns are set only in `defaults.nav`. **The column keys are required, not optional:** `header_lines`, `fields_per_line`, `time_field`, `pressure_field`, `temperature_field` and `salinity_field` for the CTD, and `header_lines`, `fields_per_line`, `time_field`, `lat_field` and `lon_field` for the navigation table must each be set (for the CTD, in `defaults.ctd` or in the cast's own `ctd:`). LDEO_IX has built-in defaults for them (a 4-column CTD file, a 3-column navigation table) and reads the file as a stream of numbers, so a file of another width would be misread without any error; the package therefore refuses a file that leaves one out, with a message such as `cast 3: ctd.fields_per_line is required: LDEO_IX would otherwise assume 4 columns`. Only `badvals`, `time_base` and `error` may be left out.
 - **`up:`** is optional: a cast with a down-looker only is processed.
 - **`skip_clock_check`**: the check compares each LADCP file's first and last ensemble times with the cast window. A file that does not overlap the window at all is an error (wrong file, or an instrument clock that is not UTC). Set `skip_clock_check: true` only when you know the clock was off; the error then becomes a warning.
 - **`zbottom` is not cosmetic.** On one Nuyina cast, setting `zbottom: 640.8` made the profile end at 620 m instead of 690 m (without it LDEO_IX estimated the bottom at 715.09 m), and it moved the velocities by up to 0.003 m/s at 0 to 100 m, 0.015 m/s at 100 to 300 m, 0.050 m/s at 300 to 500 m and 0.066 m/s at 500 to 620 m. The likely mechanism is the bottom-track constraint, but it was not tested. Set `zbottom` only when you know the water depth independently of the LADCP, and leave it out otherwise.
@@ -226,7 +226,7 @@ Every line starts with `error:` or `warning:`. Errors stop `ldeo-ix run` (exit c
 | `the LADCP down-looker file covers A to B UTC, which does not overlap the cast (...): wrong file, or a clock that is not UTC?` | Compare the two time ranges. Either the file belongs to another cast, or the instrument clock is not UTC (convert the cast times to the instrument's clock, or set `ladcp.skip_clock_check: true` if you know it is off). |
 | `warning: ... does not cover the whole cast` | The file starts after, or ends before, the cast window. A few minutes is usually harmless (the LADCP is switched on at the surface); a large gap is not. |
 | `the down and up LADCP files do not overlap in time: they are not from the same deployment` | The two instruments' files are from different casts. |
-| `the navigation table ... has N row(s) that are not all-numeric or are out of range, the first at line L` | Remove the header (or set `header_lines`), and check that the table holds only numbers, with latitude from -90 to 90. |
+| `the navigation table ... has N row(s) that are not all-numeric or are out of range, the first at line L` | Remove the header (or set `header_lines`), and check that the table holds only numbers, with latitude from -90 to 90, and that every row has exactly `fields_per_line` columns. |
 | `the navigation table ... needs at least two good fixes` | The table is empty or almost. |
 | `navigation covers 0 to 12799 s from time.start but the cast needs 0 to 19999 s` | The table is too short, or its elapsed seconds are counted from a different instant than `time.start`. Rebuild it with the same start time as in `cruise.yaml`. |
 | `warning: the navigation table spans H h; ...` | The table's total span is more than the cast duration plus eight hours. Cut it to the cast plus an hour or two either side. |

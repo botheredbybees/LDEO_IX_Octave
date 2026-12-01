@@ -139,11 +139,9 @@ def _check_pd0(cast, down, up) -> list:
 
 def _check_nav(cast, path) -> list:
     f = cast.nav_fields
-    t_col, lat_col, lon_col = f.get("time_field"), f.get("lat_field"), f.get("lon_field")
-    if not (t_col and lat_col and lon_col):
-        return [Problem("error", cast.station, "the navigation columns are not set: give time_field, lat_field and lon_field under defaults.nav")]
-    header = f.get("header_lines", 0)
-    width = f.get("fields_per_line")
+    t_col, lat_col, lon_col = f["time_field"], f["lat_field"], f["lon_field"]       # all required by config.py
+    header = f["header_lines"]
+    width = f["fields_per_line"]          # every row must have exactly this many columns: LDEO_IX reads with fscanf [width,inf]
     min_cols = max(t_col, lat_col, lon_col)
     count, low, high, bad, first_bad = 0, math.inf, -math.inf, 0, None
     with path.open(encoding="utf-8-sig", errors="replace") as fh:   # utf-8-sig: a Windows export may start with a BOM
@@ -154,7 +152,7 @@ def _check_nav(cast, path) -> list:
                 values = [float(x) for x in line.split()]
             except ValueError:
                 values = None
-            ok = values is not None and len(values) >= min_cols and (width is None or len(values) == width)
+            ok = values is not None and len(values) >= min_cols and len(values) == width
             if ok:
                 ok = (math.isfinite(values[t_col - 1]) and -90 <= values[lat_col - 1] <= 90
                       and -180 <= values[lon_col - 1] <= 360)

@@ -28,7 +28,7 @@ Two options, set under `ctd:` for each cast:
 - **A raw Sea-Bird `.hex` file with its `.XMLCON`**: `ctd: {hex: ctd/012.hex, xmlcon: ctd/012.XMLCON}`. The image converts them with Quick-convert. Its output is marked `UNVALIDATED_QUICKCONVERT`: it has not been checked against Sea-Bird's own conversion software, so treat it as a real but unvalidated conversion, not a substitute for SBE Data Processing if you have access to it. The converted file is written to `results/<cast>/quick_convert/`.
 - **An already-converted ASCII file**: `ctd: {cnv: ctd/012.cnv}`. The package passes it to LDEO_IX untouched.
 
-Either way, you also describe the columns, once under `defaults: ctd:` or per cast under `ctd:`. All column numbers count from 1:
+Either way, you also describe the columns, once under `defaults: ctd:` or per cast under `ctd:`. All six keys in the first three rows of the table below are required (LDEO_IX would otherwise assume a 4-column file and misread any other without an error); `badvals` and `time_base` may be left out. All column numbers count from 1:
 
 | Key | Meaning |
 |---|---|
@@ -59,7 +59,7 @@ This is different for every organisation. The package needs your navigation as a
 
 - With `time_base: 0` the first column is elapsed seconds counted from the cast's `time.start`. Rows before the start are negative.
 - Latitude and longitude must be in decimal degrees, not NMEA `ddmm.mmmm`.
-- You name the columns under `defaults: nav:` with `time_field`, `lat_field`, `lon_field`, and the table's `header_lines` (`0` for a table with no header) and `fields_per_line` (`3` above).
+- You name the columns under `defaults: nav:` with `time_field`, `lat_field`, `lon_field`, and the table's `header_lines` (`0` for a table with no header) and `fields_per_line` (`3` above). All five are required: LDEO_IX would otherwise assume a 3-column table and misread a wider one without an error. `ldeo-ix check` also compares every row's column count with `fields_per_line`.
 - `ldeo-ix check` reads the whole table. It refuses rows that are not all numbers or are out of range, a table with fewer than two good fixes, and a table that does not cover `0` to the cast duration (with one second of slack). It only tests coverage when `time_base` is `0`.
 
 **Keep the table to the cast, not the day.** LDEO_IX computes the magnetic declination from the median position of the whole table it is given. A table that covers a day, or a long transit, can pull the declination away from the cast's real position. `ldeo-ix check` warns when the table's total span is longer than the cast duration plus eight hours. A table that covers the cast plus an hour or two on each side is about right. A cast that straddles midnight needs both days' fixes in the table.

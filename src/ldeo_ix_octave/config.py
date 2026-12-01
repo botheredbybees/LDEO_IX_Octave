@@ -15,6 +15,20 @@ CTD_FIELD_KEYS = ("header_lines", "fields_per_line", "time_field", "pressure_fie
                   "temperature_field", "salinity_field", "badvals", "time_base")
 NAV_FIELD_KEYS = ("header_lines", "fields_per_line", "time_field", "lat_field", "lon_field", "time_base", "error")
 _FLOAT_KEYS = {"badvals", "error"}
+# Keys that must be present for every cast once defaults and the cast's own values are merged. LDEO_IX has defaults for them
+# (loadctd.m: 4 columns, loadnav.m: 3 columns) and reads with fscanf [N,inf], so a file with a different width would be misread
+# without any error; an explicit value is therefore required. badvals, time_base and error stay optional.
+CTD_REQUIRED = {"header_lines": "the number of lines to skip at the top of the CTD file",
+                "fields_per_line": "LDEO_IX would otherwise assume 4 columns",
+                "time_field": "the column that holds the time",
+                "pressure_field": "the column that holds the pressure",
+                "temperature_field": "the column that holds the temperature",
+                "salinity_field": "the column that holds the salinity"}
+NAV_REQUIRED = {"header_lines": "the number of lines to skip at the top of the navigation table",
+                "fields_per_line": "LDEO_IX would otherwise assume 3 columns",
+                "time_field": "the column that holds the time",
+                "lat_field": "the column that holds the latitude",
+                "lon_field": "the column that holds the longitude"}
 _CAST_KEYS = {"station", "name", "ladcp", "ctd", "nav", "sadcp", "time", "position", "extra"}
 _SAFE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 _DRIVE = re.compile(r"[A-Za-z]:")
@@ -174,6 +188,15 @@ def _fields(value, allowed, where, problems) -> dict:
     return out
 
 
+def _require(fields, required, where, problems):
+    def home(where):
+        return "set it under defaults.ctd, or in the cast's own ctd:" if where.endswith(": ctd") else "set it under defaults.nav"
+
+    for key, why in required.items():
+        if key not in fields:
+            problems.append(f"{where}.{key} is required: {why} ({home(where)})")
+
+
 def _rel(value, where, problems) -> str:
     if not isinstance(value, str) or not value.strip():
         problems.append(f"{where}: a file path is required")
@@ -273,6 +296,10 @@ def _parse_cast(raw, index, ctd_default, nav_default, problems):
         xmlcon = _rel(sources["xmlcon"], f"{where}: ctd.xmlcon", problems)
     if "cnv" in sources:
         cnv = _rel(sources["cnv"], f"{where}: ctd.cnv", problems)
+
+    if ctd_is_map:
+        _require(ctd_fields, CTD_REQUIRED, f"{where}: ctd", problems)
+    _require(nav_default, NAV_REQUIRED, f"{where}: nav", problems)
 
     nav = _rel(raw.get("nav"), f"{where}: nav", problems)
 

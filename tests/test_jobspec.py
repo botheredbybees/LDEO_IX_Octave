@@ -5,8 +5,8 @@ from ldeo_ix_octave.jobspec import job_for
 
 DOC = {
     "cruise": "X", "root": "data",
-    "defaults": {"ctd": {"header_lines": 0, "time_field": 1, "pressure_field": 2, "temperature_field": 3, "salinity_field": 4, "badvals": -9.99e-29},
-                 "nav": {"time_field": 1, "lat_field": 2, "lon_field": 3, "header_lines": 0}},
+    "defaults": {"ctd": {"header_lines": 0, "fields_per_line": 4, "time_field": 1, "pressure_field": 2, "temperature_field": 3, "salinity_field": 4, "badvals": -9.99e-29},
+                 "nav": {"time_field": 1, "lat_field": 2, "lon_field": 3, "header_lines": 0, "fields_per_line": 3}},
     "casts": [{"station": 4, "name": "c4", "ladcp": {"down": "ladcp/d.000", "up": "ladcp/u.000"},
                "ctd": {"hex": "ctd/4.hex", "xmlcon": "ctd/4.XMLCON"}, "nav": "nav/4.tab",
                "sadcp": {"contour_dir": "codas/contour"},

@@ -24,8 +24,9 @@ def doc(**cast_over):
         "cruise": "IN2026_V01",
         "root": "data",
         "defaults": {
-            "ctd": {"header_lines": 0, "time_field": 1, "pressure_field": 2, "temperature_field": 3, "salinity_field": 4, "badvals": -9.99e-29},
-            "nav": {"time_field": 1, "lat_field": 2, "lon_field": 3},
+            "ctd": {"header_lines": 0, "fields_per_line": 4, "time_field": 1, "pressure_field": 2, "temperature_field": 3, "salinity_field": 4,
+                    "badvals": -9.99e-29},
+            "nav": {"header_lines": 0, "fields_per_line": 3, "time_field": 1, "lat_field": 2, "lon_field": 3},
         },
         "casts": [cast],
     }
@@ -64,6 +65,9 @@ def test_yaml_timestamps_are_accepted(tmp_path):
     f.write_text("""
 cruise: X
 root: .
+defaults:
+  ctd: {header_lines: 0, fields_per_line: 4, time_field: 1, pressure_field: 2, temperature_field: 3, salinity_field: 4}
+  nav: {header_lines: 0, fields_per_line: 3, time_field: 1, lat_field: 2, lon_field: 3}
 casts:
   - station: 1
     name: x1
@@ -166,3 +170,43 @@ def test_a_badvals_written_as_9e99_gets_the_yaml_hint():
     d = doc()
     d["defaults"]["ctd"]["badvals"] = "-9e+99"          # what PyYAML gives for `badvals: -9e+99`
     assert any("write -9.0e+99" in p for p in problems(d))
+
+
+@pytest.mark.parametrize("section, key", [
+    ("ctd", "header_lines"), ("ctd", "fields_per_line"), ("ctd", "time_field"), ("ctd", "pressure_field"),
+    ("ctd", "temperature_field"), ("ctd", "salinity_field"),
+    ("nav", "header_lines"), ("nav", "fields_per_line"), ("nav", "time_field"), ("nav", "lat_field"), ("nav", "lon_field"),
+])
+def test_a_missing_column_key_is_a_problem_naming_the_key_and_the_cast(section, key):
+    d = doc()
+    del d["defaults"][section][key]
+    found = problems(d)
+    assert any(f"cast 4: {section}.{key} is required" in p for p in found), found
+
+
+def test_the_fields_per_line_message_says_what_ldeo_ix_would_assume():
+    d = doc()
+    del d["defaults"]["ctd"]["fields_per_line"]
+    del d["defaults"]["nav"]["fields_per_line"]
+    found = " ".join(problems(d))
+    assert "LDEO_IX would otherwise assume 4 columns" in found and "LDEO_IX would otherwise assume 3 columns" in found
+
+
+def test_a_cast_can_supply_a_required_ctd_key_itself():
+    d = doc(ctd={"cnv": "ctd/004.cnv", "fields_per_line": 19})
+    del d["defaults"]["ctd"]["fields_per_line"]
+    assert parse_cruise(d, BASE).casts[0].ctd_fields["fields_per_line"] == 19
+
+
+def test_optional_keys_may_be_left_out():
+    d = doc()
+    del d["defaults"]["ctd"]["badvals"]
+    cast = parse_cruise(d, BASE).casts[0]
+    assert "badvals" not in cast.ctd_fields and "time_base" not in cast.ctd_fields and "error" not in cast.nav_fields
+
+
+def test_no_defaults_at_all_names_every_missing_key():
+    d = doc()
+    del d["defaults"]
+    found = problems(d)
+    assert sum("is required" in p for p in found) == 11

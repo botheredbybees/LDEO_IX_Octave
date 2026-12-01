@@ -28,7 +28,7 @@ def build(tmp_path, nav_rows=None, ladcp_start=dt.datetime(2026, 6, 17, 1, 5), e
         "position": {"lat": -63.5, "lon": 141.2},
     }
     cast.update(extra_cast or {})
-    doc = {"cruise": "X", "root": "data", "defaults": {"nav": {"time_field": 1, "lat_field": 2, "lon_field": 3, "header_lines": nav_header}}, "casts": [cast]}
+    doc = {"cruise": "X", "root": "data", "defaults": {"ctd": {"header_lines": 0, "fields_per_line": 4, "time_field": 1, "pressure_field": 2, "temperature_field": 3, "salinity_field": 4}, "nav": {"time_field": 1, "lat_field": 2, "lon_field": 3, "header_lines": nav_header, "fields_per_line": 3}}, "casts": [cast]}
     return parse_cruise(doc, tmp_path)
 
 
@@ -126,7 +126,7 @@ def test_a_table_spanning_far_more_than_the_cast_is_a_warning_not_an_error(tmp_p
 
 def test_a_nonzero_time_base_skips_the_coverage_check_with_a_warning(tmp_path):
     cruise = build(tmp_path, nav_rows=["5 -63.5 141.2", "6 -63.5 141.2"])
-    cruise = parse_cruise({"cruise": "X", "root": "data", "defaults": {"nav": {"time_field": 1, "lat_field": 2, "lon_field": 3, "time_base": 4}},
+    cruise = parse_cruise({"cruise": "X", "root": "data", "defaults": {"ctd": {"header_lines": 0, "fields_per_line": 4, "time_field": 1, "pressure_field": 2, "temperature_field": 3, "salinity_field": 4}, "nav": {"time_field": 1, "lat_field": 2, "lon_field": 3, "time_base": 4, "header_lines": 0, "fields_per_line": 3}},
                            "casts": [{**{"station": 4, "name": "c4", "ladcp": {"down": "ladcp/004dn.000", "up": "ladcp/004up.000"},
                                          "ctd": {"hex": "ctd/004.hex", "xmlcon": "ctd/004.XMLCON"}, "nav": "nav/004.navtable",
                                          "time": {"start": "2026-06-17T01:10:00Z", "end": "2026-06-17T01:55:00Z"},
@@ -185,3 +185,10 @@ def test_a_link_that_leaves_the_root_is_an_error_at_check_time(tmp_path):
     link.unlink()
     link.symlink_to(outside)
     assert any("link that leaves the root" in m for m in messages(checks.check_cruise(cruise)))
+
+
+def test_a_four_column_nav_table_with_fields_per_line_3_is_an_error_naming_the_first_line(tmp_path):
+    """LDEO_IX would read such a table as 3 columns and scramble it without an error."""
+    cruise = build(tmp_path, nav_rows=[f"{t} -63.5 141.2 7" for t in range(-100, 2800, 10)])
+    ms = messages(checks.check_cruise(cruise))
+    assert any("not all-numeric or are out of range" in m and "first at line 1" in m for m in ms), ms

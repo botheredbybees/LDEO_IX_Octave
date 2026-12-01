@@ -29,7 +29,7 @@ def make_cruise(tmp_path, ctd_present=True):
         (root / "ctd" / "4.cnv").write_text("x")
     (root / "nav").mkdir()
     (root / "nav" / "4.tab").write_text("\n".join(f"{t} -63.5 141.2" for t in range(-100, 2800, 10)) + "\n")
-    doc = {"cruise": "X", "root": "data", "defaults": {"nav": {"time_field": 1, "lat_field": 2, "lon_field": 3}},
+    doc = {"cruise": "X", "root": "data", "defaults": {"ctd": {"header_lines": 0, "fields_per_line": 4, "time_field": 1, "pressure_field": 2, "temperature_field": 3, "salinity_field": 4}, "nav": {"time_field": 1, "lat_field": 2, "lon_field": 3, "header_lines": 0, "fields_per_line": 3}},
            "casts": [{"station": 4, "name": "c4", "ladcp": {"down": "ladcp/d.000"}, "ctd": {"cnv": "ctd/4.cnv"}, "nav": "nav/4.tab",
                       "time": {"start": "2026-06-17T01:10:00Z", "end": "2026-06-17T01:55:00Z"}, "position": {"lat": -63.5, "lon": 141.2}}]}
     path = tmp_path / "cruise.yaml"
