@@ -104,7 +104,7 @@ def test_resumed_summary_never_raises_on_malformed_records():
                 {"cast": "c4", "resumed_from": {"resume_depth": [1]}}, {"cast": "c4", "resumed_from": {"resume_depth": True}},
                 {"cast": "c4", "resumed_from": 5, "set_cast_params": "junk"}, {"cast": "c4", "set_cast_params": {"text": 7}}):
         out = provenance.resumed_summary(bad, "c4")
-        assert out is None or out["resume_depth"] in (0, 1) and out["set_cast_params_text"] is None
+        assert out is None or (out["resume_depth"] in (0, 1) and out["set_cast_params_text"] is None)
     assert provenance.resumed_summary({"cast": "c5"}, "c4") is None
 
 

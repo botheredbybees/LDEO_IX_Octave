@@ -52,6 +52,7 @@ def run_cast(cruise, cast, docker, tag, from_step=1, out=print) -> CastResult:
             code = docker.run_cast(image["id"], cruise.root, results)   # by id: the record names the image that really ran
     except Exception as exc:                                 # one cast's failure must not abort the batch
         code, error = 1, f"{type(exc).__name__}: {exc}"
+        container_started = False                            # docker.run_cast only raises when the client could not be started
         out(f"error: cast {cast.station} ({cast.name}) could not be run: {error}")
     except BaseException as exc:                             # Ctrl-C: record it, then let it stop the batch
         code, error, interrupt = 130, "interrupted", exc

@@ -370,3 +370,21 @@ def test_a_record_for_another_cast_is_not_used_as_the_previous_one(tmp_path):
     (folder / "provenance.json").write_text(json.dumps({"cast": "c9", "exit_code": 0, "image": {"id": "sha256:other"}}))
     runner.run_cast(cruise, cruise.casts[0], FakeDocker(), "img", from_step=7, out=lambda *_: None)
     assert _record(cruise)["resumed_from"] is None
+
+
+def test_a_docker_client_that_cannot_start_does_not_break_the_resume_lineage(tmp_path):
+    import json
+
+    class NoDocker(FakeDocker):
+        def run_cast(self, tag, root, results):
+            raise FileNotFoundError("docker")
+
+    cruise = two_cast_cruise(tmp_path)
+    runner.run_cruise(cruise, FakeDocker(), "img", stations=[4], out=lambda *_: None)
+    first_id = json.loads((cruise.root / "results" / "c4" / "provenance.json").read_text())["image"]["id"]
+    runner.run_cruise(cruise, NoDocker(), "img", stations=[4], from_step=7, out=lambda *_: None)
+    record = json.loads((cruise.root / "results" / "c4" / "provenance.json").read_text())
+    assert record["container_started"] is False and "FileNotFoundError" in record["error"]
+    runner.run_cruise(cruise, FakeDocker(), "img", stations=[4], from_step=7, out=lambda *_: None)
+    record = json.loads((cruise.root / "results" / "c4" / "provenance.json").read_text())
+    assert record["resumed_from"]["image"]["id"] == first_id and record["resumed_from"]["from_step"] == 1
