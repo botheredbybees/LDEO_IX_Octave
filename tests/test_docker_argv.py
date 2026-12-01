@@ -1,0 +1,90 @@
+import os
+import subprocess
+
+import pytest
+
+from pathlib import Path
+
+from ldeo_ix_octave import docker
+from ldeo_ix_octave.errors import ConfigError
+
+
+def test_the_run_argv_runs_as_the_user_with_a_read_only_cruise_and_a_writable_data_folder():
+    argv = docker.run_argv("docker", "img:ix15", Path("/d/cruise"), Path("/d/cruise/results/c4"), 1000, 1001)
+    assert argv[:2] == ["docker", "run"] and "--rm" in argv
+    assert argv[argv.index("--user") + 1] == "1000:1001"
+    assert "/d/cruise:/cruise:ro" in argv and "/d/cruise/results/c4:/data" in argv
+    for var in docker.MOUNT_ENV:
+        assert f"{var}=/cruise" in argv
+    assert argv[-3:] == ["img:ix15", "ldeo-ix-run", "/data/job.json"]
+    assert "HOME=/tmp" in argv
+
+
+def test_the_form_argv_binds_to_localhost_only():
+    argv = docker.form_argv("docker", "img", Path("/d/c"), Path("/d/c/form_work"), 8080, 1000, 1000)
+    assert "127.0.0.1:8080:8080" in argv and argv[-1] == "img" and "/d/c/form_work:/data" in argv
+
+
+def test_available_reports_a_missing_command():
+    assert "not found" in docker.Docker(exe="definitely-not-docker-xyz").available()
+
+
+def test_relative_paths_are_made_absolute_because_docker_rejects_them(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    argv = docker.run_argv("docker", "img", Path("cruise"), Path("cruise/results/c4"), 1, 1)
+    assert f"{tmp_path}/cruise:/cruise:ro" in argv and f"{tmp_path}/cruise/results/c4:/data" in argv
+
+
+@pytest.mark.parametrize("bad", ["/d/my,cruise", "/d/my:cruise"])
+def test_a_comma_or_colon_in_a_mounted_path_is_refused_with_a_clear_message(bad):
+    with pytest.raises(ConfigError) as err:
+        docker.run_argv("docker", "img", Path(bad), Path("/d/r"), 1, 1)
+    assert "comma" in str(err.value) and bad in str(err.value)
+    with pytest.raises(ConfigError):
+        docker.run_argv("docker", "img", Path("/d/c"), Path(bad + "/results"), 1, 1)
+    with pytest.raises(ConfigError):
+        docker.form_argv("docker", "img", Path("/d/c"), Path(bad), 8080, 1, 1)
+
+
+def _raise(exc):
+    def fake(*a, **k):
+        raise exc
+    return fake
+
+
+def test_available_does_not_hang_or_raise_when_the_daemon_is_down(monkeypatch):
+    seen = {}
+
+    def fake_run(argv, **kw):
+        seen.update(kw)
+        raise subprocess.TimeoutExpired(argv, kw["timeout"])
+    monkeypatch.setattr(docker.shutil, "which", lambda exe: "/usr/bin/docker")
+    monkeypatch.setattr(docker.subprocess, "run", fake_run)
+    message = docker.Docker().available()
+    assert seen["timeout"] and "not answering" in message
+
+
+def test_available_reports_an_oserror_from_the_command(monkeypatch):
+    monkeypatch.setattr(docker.shutil, "which", lambda exe: "/usr/bin/docker")
+    monkeypatch.setattr(docker.subprocess, "run", _raise(PermissionError("denied")))
+    assert "not answering" in docker.Docker().available()
+
+
+@pytest.mark.parametrize("exc", [FileNotFoundError("x"), PermissionError("x"), subprocess.TimeoutExpired("docker", 1)])
+def test_image_queries_never_raise(monkeypatch, exc):
+    monkeypatch.setattr(docker.subprocess, "run", _raise(exc))
+    d = docker.Docker(exe="docker")
+    assert d.has_image("t") is False and d.image_id("t") == "" and d.image_labels("t") == {}
+
+
+def test_image_queries_with_a_missing_binary():
+    d = docker.Docker(exe="definitely-not-docker-xyz")
+    assert d.has_image("t") is False and d.image_id("t") == "" and d.image_labels("t") == {}
+
+
+def test_run_cast_uses_the_calling_user(monkeypatch, tmp_path):
+    d = docker.Docker()
+    got = []
+    monkeypatch.setattr(d, "call", lambda argv: got.append(argv) or 0)
+    assert d.run_cast("img", tmp_path, tmp_path / "results" / "c4") == 0
+    assert got[0][got[0].index("--user") + 1] == f"{os.getuid()}:{os.getgid()}"
