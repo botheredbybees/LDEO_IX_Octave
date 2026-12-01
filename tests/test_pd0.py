@@ -132,3 +132,13 @@ def test_trailing_junk_after_the_last_ensemble_leaves_the_previous_one_as_last(t
     f = tmp_path / "a.000"
     f.write_bytes(ensemble(T0) + ensemble(at(1)) + ensemble(at(2)) + b"abc")
     assert pd0.time_span(f) == (T0, at(1))
+
+
+def test_a_real_shaped_tail_a_last_ensemble_with_a_bad_checksum_then_recorder_padding(tmp_path):
+    # 3 of 557 real files end like this: the last ensemble fails its checksum and 683 bytes of padding follow.
+    # The span then ends one ensemble earlier, which is harmless for choosing a time window.
+    f = tmp_path / "a.000"
+    bad = bytearray(ensemble(T0 + dt.timedelta(seconds=3)))
+    bad[20] ^= 0xFF
+    f.write_bytes(b"".join(ensemble(T0 + dt.timedelta(seconds=s)) for s in range(3)) + bytes(bad) + bytes(683))
+    assert pd0.time_span(f) == (T0, T0 + dt.timedelta(seconds=2))
