@@ -472,3 +472,16 @@ def test_run_info_carries_the_tree_hash_and_whether_it_matches_the_series(mounts
     assert image_run.main([_write_job(data, cnv_job())]) == 0
     info = json.loads((data / "run-info.json").read_text())
     assert info["tree_sha256"] == "ab" * 32 and info["tree_matches_series"] is expect
+
+
+def test_a_refused_job_leaves_its_message_in_run_log(mounts, capsys):
+    root, data = mounts
+    job = cnv_job()
+    job["ctd"] = {"cnv": "../x"}
+    assert image_run.main([_write_job(data, job)]) == 2
+    err = capsys.readouterr().err
+    log = (data / "run.log").read_text()
+    assert err.strip() and log.strip() == err.strip() and log.startswith("error:")
+    # a job file that cannot even be read is refused the same way
+    assert image_run.main([str(data / "missing.json")]) == 2
+    assert "error:" in (data / "run.log").read_text()

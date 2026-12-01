@@ -24,7 +24,7 @@ You need:
 
 - Linux or macOS (Windows through WSL2),
 - Docker (the `docker` command must work for your user),
-- Python 3.10 or newer,
+- Python 3.11 or newer,
 - git, to clone the repository,
 - internet access to install PyYAML, and once more to build the image (the build installs an Octave package and Python libraries).
 
@@ -165,7 +165,7 @@ A bug in the tool itself (an unexpected exception) prints a Python traceback and
 | `ldeo-ix build` | Builds the image from the repository clone. `--tag` names it; `--upstream-ref` builds another upstream commit. |
 | `ldeo-ix pull IMAGE` | A plain `docker pull`, for an image someone else has published. |
 | `ldeo-ix form` | Starts the web form on `127.0.0.1` (`--port`, default 8080); see below. |
-| `ldeo-ix version` | The package version and the image found. |
+| `ldeo-ix version` | The package version and the image found (the tag from `image.yaml` of the clone, or `-c cruise.yaml` to use that file's `image:`). It says so when the image was built by another package version than the one installed. |
 
 `check`, `run`, `report` and `form` read `cruise.yaml` from the current folder unless you give `-c FILE`.
 

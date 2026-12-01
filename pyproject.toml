@@ -9,7 +9,7 @@ description = "Process LADCP casts with LDEO_IX under GNU Octave in Docker, from
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 dependencies = ["PyYAML>=6"]
 
 [project.optional-dependencies]

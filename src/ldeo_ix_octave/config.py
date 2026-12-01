@@ -116,6 +116,9 @@ def parse_cruise(doc, base: Path, source: Path | None = None) -> Cruise:
     if not isinstance(name, str) or not name.strip():
         problems.append("cruise: a name is required")
         name = ""
+    elif any(ord(ch) < 32 or ord(ch) == 127 for ch in name):
+        problems.append(f"cruise: the name must not contain control characters such as a newline, not {name!r}")   # it reaches job.json and Octave source
+        name = ""
     root_raw = doc.get("root")
     if isinstance(root_raw, str) and root_raw.strip():
         try:

@@ -25,7 +25,7 @@ The image id (`8f1907d8ceab` here) will be different on your machine. The packag
 
 - A Linux or macOS computer. Windows works only through WSL2 (Windows Subsystem for Linux, which gives Windows a Linux command line); the steps below must then be run inside the WSL2 Linux shell. This procedure was followed on Linux only; macOS and WSL2 were not tried.
 - Docker installed, and your user allowed to run it. **Docker** runs programs in containers: a container is a sealed, ready-made Linux environment. Here it holds Octave and LDEO_IX, so you do not install either on your machine.
-- Python 3.10 or newer, and `git`.
+- Python 3.11 or newer, and `git`.
 - About 15 GB of free disk space (the image is 9.7 GB; the rest is working room: a processed cast adds about 1.2 GB, most of it checkpoints).
 - Internet access for steps 6, 8 and 10. After the image is built, processing needs none.
 - A folder where you keep the repository, for example `~/software`.
@@ -64,7 +64,7 @@ The image id (`8f1907d8ceab` here) will be different on your machine. The packag
    python3 --version
    ```
 
-   Expect 3.10 or newer:
+   Expect 3.11 or newer:
 
    ```
    Python 3.12.3

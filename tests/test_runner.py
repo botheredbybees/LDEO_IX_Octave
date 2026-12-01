@@ -401,3 +401,25 @@ def test_a_refused_cast_without_a_run_log_does_not_point_to_one(tmp_path):
     runner.run_cruise(cruise, Refuses(), "img", stations=[4], out=lines.append)
     failed = [l for l in lines if "FAILED" in l][0]
     assert "see the error message above" in failed and "run.log" not in failed
+
+
+def _v7(results, *names):
+    (results / "V7").mkdir(parents=True, exist_ok=True)
+    for n in names:
+        (results / "V7" / n).write_text("old")
+
+
+def test_a_run_from_step_1_removes_the_cast_s_old_profile_files_and_no_one_else_s(tmp_path):
+    cruise = two_cast_cruise(tmp_path)
+    results = Path(cruise.root) / "results" / "c4"
+    _v7(results, "c4.mat", "c4.lad", "c4.bot", "c4.log", "c4.txt", "c4.1.mat", "c40.mat", "other.mat")
+    runner.run_cast(cruise, cruise.casts[0], FakeDocker(exit_codes={"c4": 1}), "img")
+    assert sorted(p.name for p in (results / "V7").iterdir()) == ["c4.1.mat", "c40.mat", "other.mat"]     # a failed rerun leaves no old profile
+
+
+def test_a_resume_keeps_the_old_profile_files(tmp_path):
+    cruise = two_cast_cruise(tmp_path)
+    results = Path(cruise.root) / "results" / "c4"
+    _v7(results, "c4.mat", "c4.lad")
+    runner.run_cast(cruise, cruise.casts[0], FakeDocker(exit_codes={"c4": 1}), "img", from_step=16)
+    assert (results / "V7" / "c4.mat").read_text() == "old" and (results / "V7" / "c4.lad").is_file()

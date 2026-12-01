@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+import ldeo_ix_octave
 from ldeo_ix_octave import cli
 from ldeo_reference import compare, read_lad
 
@@ -31,6 +32,8 @@ def test_the_example_cast_processes_and_matches_the_references(tmp_path):
     record = json.loads((results / "provenance.json").read_text())
     assert record["exit_code"] == 0 and record["upstream"]["ref"].startswith("ecfda32") and record["image"]["id"].startswith("sha256:")
     assert all(record["inputs"].values()), "every input file must have a hash"
+    assert record["in_image_package_version"] == ldeo_ix_octave.__version__
+    assert record["upstream"]["tree_matches_series"] is True and len(record["upstream"]["tree_sha256"]) == 64
     got, want = read_lad(results / "V7" / "003.lad"), read_lad(REFERENCE)
     assert got.shape == want.shape
     assert abs(got[:, 0] - want[:, 0]).max() == 0 and abs(got[:, 1:3] - want[:, 1:3]).max() < 0.005   # same code, same inputs

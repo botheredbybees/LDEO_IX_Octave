@@ -212,3 +212,10 @@ def test_no_defaults_at_all_names_every_missing_key():
     del d["defaults"]
     found = problems(d)
     assert sum("is required" in p for p in found) == 11
+
+
+@pytest.mark.parametrize("name", ["bad\nname", "bad\x00name", "tab\there", "del\x7f"])
+def test_a_cruise_name_with_a_control_character_is_refused(name):
+    d = doc()
+    d["cruise"] = name
+    assert any(p.startswith("cruise:") and "control character" in p for p in problems(d))

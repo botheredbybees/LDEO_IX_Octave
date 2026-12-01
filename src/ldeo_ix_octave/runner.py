@@ -25,6 +25,16 @@ def _now():
     return dt.datetime.now(dt.timezone.utc)
 
 
+def _remove_profile(results: Path, name: str) -> None:
+    """Delete V7/<name>.<ext> (.mat, .lad, .bot, .log, ...) but not another cast's files, such as V7/<name>.1.mat of a cast called <name>.1."""
+    folder = results / "V7"
+    if not folder.is_dir():
+        return
+    for path in folder.iterdir():
+        if path.name.startswith(name + ".") and "." not in path.name[len(name) + 1:] and path.is_file():
+            path.unlink(missing_ok=True)
+
+
 def run_cast(cruise, cast, docker, tag, from_step=1, out=print) -> CastResult:
     results = Path(cruise.root) / "results" / cast.name
     started = _now()
@@ -40,6 +50,8 @@ def run_cast(cruise, cast, docker, tag, from_step=1, out=print) -> CastResult:
             resumed = provenance.resume_link(old, cast.name)   # tolerant and pure, so worked out before anything can fail
         for name in STALE:
             (results / name).unlink(missing_ok=True)
+        if from_step == 1:                                   # a failed rerun must not leave an old good profile beside a FAILED record
+            _remove_profile(results, cast.name)
         (results / "job.json").write_text(json.dumps(jobspec.job_for(cruise, cast, from_step), indent=2) + "\n", encoding="utf-8")
         image["id"] = docker.image_id(tag)
         if not image["id"]:

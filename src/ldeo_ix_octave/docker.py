@@ -39,7 +39,11 @@ def _common(exe, root, data, uid, gid, name=None):
 
 
 def run_argv(exe, tag, root, results, uid, gid, name=None) -> list:
-    return _common(exe, root, results, uid, gid, name) + [tag, "ldeo-ix-run", "/data/job.json"]
+    argv = _common(exe, root, results, uid, gid, name)
+    timeout = os.environ.get("LDEO_IX_RUN_TIMEOUT")
+    if timeout:                                              # image_run reads it; unset means its own default (4 hours)
+        argv += ["-e", f"LDEO_IX_RUN_TIMEOUT={timeout}"]
+    return argv + [tag, "ldeo-ix-run", "/data/job.json"]
 
 
 def form_argv(exe, tag, root, work, port, uid, gid, name=None) -> list:

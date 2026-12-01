@@ -293,6 +293,16 @@ def _mtime(path: Path):
         return None
 
 
+def _refuse(data_root, message) -> int:
+    """Exit 2: nothing was run. The message goes to stderr and to run.log, so the reason is kept where a person looks for it."""
+    print(message, file=sys.stderr)
+    try:
+        (Path(data_root) / "run.log").write_text(message + "\n", encoding="utf-8")
+    except OSError:
+        pass
+    return 2
+
+
 def main(argv=None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     if len(argv) != 1:
@@ -305,11 +315,9 @@ def main(argv=None) -> int:
         job = json.loads(Path(argv[0]).read_text(encoding="utf-8"))
         prepare(job, data_root)
     except (OSError, ValueError, KeyError, JobError) as exc:
-        print(f"error: {exc}", file=sys.stderr)
-        return 2
+        return _refuse(data_root, f"error: {exc}")
     except Exception as exc:                                  # a conversion error is still a job error
-        print(f"error: {type(exc).__name__}: {exc}", file=sys.stderr)
-        return 2
+        return _refuse(data_root, f"error: {type(exc).__name__}: {exc}")
 
     info = {"package_version": __version__, "octave": octave_version(),
             "upstream_repo": os.environ.get("LDEO_IX_UPSTREAM_REPO", ""),

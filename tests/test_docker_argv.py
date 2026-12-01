@@ -188,3 +188,14 @@ def test_run_form_with_a_bad_path_starts_nothing(monkeypatch, tmp_path):
     with pytest.raises(ConfigError):
         docker.Docker().run_form("img", tmp_path, tmp_path / "a:b", 8080)
     assert seen == []
+
+
+def test_the_run_timeout_is_forwarded_only_when_it_is_set_on_the_host(monkeypatch):
+    monkeypatch.delenv("LDEO_IX_RUN_TIMEOUT", raising=False)
+    assert not any(a.startswith("LDEO_IX_RUN_TIMEOUT") for a in docker.run_argv("docker", "img", Path("/d/c"), Path("/d/c/r"), 1, 1))
+    monkeypatch.setenv("LDEO_IX_RUN_TIMEOUT", "")
+    assert not any(a.startswith("LDEO_IX_RUN_TIMEOUT") for a in docker.run_argv("docker", "img", Path("/d/c"), Path("/d/c/r"), 1, 1))
+    monkeypatch.setenv("LDEO_IX_RUN_TIMEOUT", "600")
+    argv = docker.run_argv("docker", "img", Path("/d/c"), Path("/d/c/r"), 1, 1)
+    assert argv[argv.index("LDEO_IX_RUN_TIMEOUT=600") - 1] == "-e"
+    assert argv[-3:] == ["img", "ldeo-ix-run", "/data/job.json"]
