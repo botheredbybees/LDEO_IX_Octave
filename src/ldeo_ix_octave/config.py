@@ -241,11 +241,11 @@ def _parse_cast(raw, index, ctd_default, nav_default, problems):
 
     # Settle the label first so every message for this cast carries the same one.
     station = raw.get("station")
-    station_ok = not isinstance(station, bool) and isinstance(station, int) and station >= 0
+    station_ok = not isinstance(station, bool) and isinstance(station, int) and station >= 1
     if station_ok:
         where = f"cast {station}"
     else:
-        problems.append(f"{where}: station must be a whole number, 0 or more")
+        problems.append(f"{where}: station must be a whole number, 1 or more")
         station = -1
 
     drot_in_extra = isinstance(raw.get("extra"), dict) and "drot" in raw["extra"]

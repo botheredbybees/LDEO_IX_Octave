@@ -99,6 +99,8 @@ def test_time_vector_is_whole_seconds_when_it_can_be():
     ({"extra": {"ctdmaxlag": 2.5}}, "ctdmaxlag"),
     ({"nope": 1}, "unknown key 'nope'"),
     ({"station": "four"}, "station must be a whole number"),
+    ({"station": 0}, "station must be a whole number, 1 or more"),     # image_run refuses station < 1: the two must agree
+    ({"station": -3}, "station must be a whole number, 1 or more"),
     ({"name": "has space"}, "name must be"),
     ({"ladcp": {"up": "x.000"}}, "ladcp.down is required"),
     ({"ladcp": {"down": "../secret"}}, "must be a relative path"),

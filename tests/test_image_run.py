@@ -10,6 +10,7 @@ pytest.importorskip("scipy")
 from webapp import config as web_config                       # noqa: E402
 
 from ldeo_ix_octave import image_run                          # noqa: E402
+from ldeo_ix_octave.errors import ConfigError                # noqa: E402
 from ldeo_ix_octave.config import parse_cruise                # noqa: E402
 from ldeo_ix_octave.jobspec import job_for                    # noqa: E402
 from test_jobspec import DOC                                  # noqa: E402
@@ -166,6 +167,18 @@ def test_unknown_schema_and_station_mismatch_are_job_errors(mounts):
     job = cnv_job()
     job["station"] = 5
     with pytest.raises(image_run.JobError, match="station"):
+        image_run.prepare(job, data)
+
+
+def test_station_1_is_the_lowest_both_ends_accept_and_station_0_is_refused_by_both(mounts):
+    """config.py and image_run.prepare must agree on the station range, or a cruise file passes check and fails in the container."""
+    root, data = mounts
+    image_run.prepare(cnv_job(station=1), data)
+    with pytest.raises(ConfigError):
+        cnv_job(station=0)
+    job = cnv_job()
+    job["station"] = job["fields"]["ladcp_station"] = 0
+    with pytest.raises(image_run.JobError, match="1 or more"):
         image_run.prepare(job, data)
 
 
