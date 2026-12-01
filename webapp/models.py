@@ -1,5 +1,5 @@
 import uuid
-from typing import Optional
+from typing import Optional, Union
 
 from pydantic import BaseModel, Field
 
@@ -42,6 +42,7 @@ class CastEntry(BaseModel):
 
     btrk_mode: int = 3
     btrk_used: int = 1
+    extra_params: dict[str, Union[int, float]] = Field(default_factory=dict)
 
     checkpoints_file: str = ""
     res_file: str = ""

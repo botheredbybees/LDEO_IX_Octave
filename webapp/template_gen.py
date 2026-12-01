@@ -1,3 +1,6 @@
+import math
+import re
+
 from webapp import config
 from webapp.models import CastEntry, CruiseSession
 
@@ -58,6 +61,13 @@ def _render_cast_body(cast: CastEntry) -> list:
 
     add("p.btrk_mode", cast.btrk_mode)
     add("p.btrk_used", cast.btrk_used)
+    for name in sorted(cast.extra_params):
+        value = cast.extra_params[name]
+        if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*", name):
+            raise ValueError(f"extra setting name {name!r} is not a plain identifier")
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+            raise ValueError(f"extra setting {name} must be a finite number, not {value!r}")
+        add(f"p.{name}", value)
 
     add("f.checkpoints", _quote(cast.checkpoints_file))
     add("f.res", _quote(cast.res_file))
