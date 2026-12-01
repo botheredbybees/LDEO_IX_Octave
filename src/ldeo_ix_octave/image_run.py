@@ -10,8 +10,10 @@ import json
 import math
 import os
 import re
+import signal
 import subprocess
 import sys
+import threading
 import unicodedata
 from pathlib import Path
 
@@ -19,6 +21,21 @@ from ldeo_ix_octave import __version__
 
 SUPPORTED_SCHEMA = 1
 _SAFE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
+DEFAULT_TIMEOUT = 14400.0                                 # seconds; LDEO_IX_RUN_TIMEOUT overrides
+
+# What jobspec.job_for puts in job["fields"], and nothing else: every key reaches CastEntry and so the Octave source.
+# These lists are copies of config.CTD_FIELD_KEYS / NAV_FIELD_KEYS / EXTRA_SETTINGS (image_run must not import config);
+# tests/test_image_run.py asserts they stay equal.
+CTD_KEYS = ("header_lines", "fields_per_line", "time_field", "pressure_field", "temperature_field", "salinity_field", "badvals", "time_base")
+NAV_KEYS = ("header_lines", "fields_per_line", "time_field", "lat_field", "lon_field", "time_base", "error")
+EXTRA_KEYS = ("zbottom", "ctdmaxlag")
+_FLOAT_FIELDS = {"ctd_badvals", "nav_error", "lat", "lon"}
+_INT_FIELDS = {"ladcp_station", "ladcp_cast"}
+_TEXT_FIELDS = {"cast_name", "ladcpdo", "ladcpup", "nav"}
+_LIST_FIELDS = {"time_start", "time_end"}
+ALLOWED_FIELDS = (_TEXT_FIELDS | _INT_FIELDS | _LIST_FIELDS | {"lat", "lon", "extra_params"}
+                  | {f"ctd_{k}" for k in CTD_KEYS} | {f"nav_{k}" for k in NAV_KEYS})
+_MAX_INT = 10 ** 15
 
 
 class JobError(Exception):
@@ -34,12 +51,46 @@ def _text(value, what: str) -> str:
     return value
 
 
+def _number(value, what: str, integer: bool = False):
+    """A finite number, never a bool or a string (str(value) goes into the Octave source as it is)."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or (integer and not isinstance(value, int)):
+        raise JobError(f"{what} must be a {'whole ' if integer else ''}number, not {value!r}")
+    if isinstance(value, int):
+        if abs(value) > _MAX_INT:                             # also keeps math.isfinite from overflowing on a huge int
+            raise JobError(f"{what} is too large: {str(value)[:20]}...")
+    elif not math.isfinite(value):
+        raise JobError(f"{what} must be finite, not {value!r}")
+
+
 def _number_list(value, what: str):
     if value is None:
         return
-    if not isinstance(value, list) or not all(
-            isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in value):
-        raise JobError(f"{what} must be a list of finite numbers")
+    if not isinstance(value, list):
+        raise JobError(f"{what} must be a list of numbers")
+    for item in value:
+        _number(item, f"{what} element")
+
+
+def _check_fields(fields: dict):
+    unknown = sorted(set(fields) - ALLOWED_FIELDS)
+    if unknown:
+        raise JobError(f"job.json fields has a key this image does not take: {unknown[0]}")
+    for key, value in fields.items():
+        if key in _TEXT_FIELDS:
+            _text(value, key)
+        elif key in _LIST_FIELDS:
+            _number_list(value, key)
+        elif key == "extra_params":
+            if not isinstance(value, dict):
+                raise JobError("extra_params must be an object")
+            for name, extra in value.items():
+                if name not in EXTRA_KEYS:
+                    raise JobError(f"extra_params.{name} is not a setting this image takes (known: {', '.join(EXTRA_KEYS)})")
+                _number(extra, f"extra_params.{name}", integer=(name == "ctdmaxlag"))
+                if extra <= 0:
+                    raise JobError(f"extra_params.{name} must be above zero")
+        elif value is not None:
+            _number(value, key, integer=key not in _FLOAT_FIELDS)
 
 
 def prepare(job: dict, data_root: Path) -> str:
@@ -75,8 +126,7 @@ def prepare(job: dict, data_root: Path) -> str:
     for key in ("ladcpdo", "ladcpup", "nav"):                 # written into the Octave source under their mount
         if fields.get(key):
             within("nav" if key == "nav" else "ladcp", fields[key], key)
-    _number_list(fields.get("time_start"), "time_start")
-    _number_list(fields.get("time_end"), "time_end")
+    _check_fields(fields)
 
     try:
         if not isinstance(ctd, dict) or (sadcp is not None and not isinstance(sadcp, dict)):
@@ -125,27 +175,93 @@ def _echo(raw: bytes) -> None:
     sys.stdout.flush()
 
 
+def _timeout() -> float:
+    raw = os.environ.get("LDEO_IX_RUN_TIMEOUT", "")
+    if not raw:
+        return DEFAULT_TIMEOUT
+    try:
+        seconds = float(raw)
+        if seconds > 0 and math.isfinite(seconds):
+            return seconds
+    except ValueError:
+        pass
+    print(f"warning: LDEO_IX_RUN_TIMEOUT={raw!r} is not a positive number of seconds; using {DEFAULT_TIMEOUT:.0f}", file=sys.stderr)
+    return DEFAULT_TIMEOUT
+
+
+def _kill(proc) -> None:
+    try:
+        os.killpg(proc.pid, signal.SIGKILL)                   # Octave and anything it started (own session, see Popen)
+    except (OSError, AttributeError):
+        proc.kill()
+
+
 def run_octave(station, from_step, data_root, log_path) -> int:
+    """Run process_cast, streaming its output (stderr merged) to stdout and run.log. 1 if it cannot start or runs out of time.
+
+    A log or stdout that cannot be written is reported once and then dropped: it never stops a good run.
+    """
     command = ["octave-cli", "--no-gui", "--eval", f"process_cast({int(station)},{int(from_step)},0)"]
-    with open(log_path, "wb") as log:
+    try:
+        log = open(log_path, "wb")
+    except OSError as exc:
+        print(f"warning: cannot write {log_path} ({exc}); running without a log file", file=sys.stderr)
+        log = None
+    try:
         try:
-            proc = subprocess.Popen(command, cwd=data_root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+            proc = subprocess.Popen(command, cwd=data_root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)
         except OSError as exc:
             message = f"error: could not start octave-cli: {exc}\n"
             sys.stderr.write(message)
-            log.write(message.encode())
+            if log is not None:
+                log.write(message.encode())
             return 1
+        limit = _timeout()
+        timed_out = threading.Event()
+
+        def on_timeout():
+            timed_out.set()
+            _kill(proc)
+
+        timer = threading.Timer(limit, on_timeout)
+        timer.start()
+        echo = True
         try:
             for raw in proc.stdout:                           # stderr is merged into stdout: one pipe, nothing to deadlock on
-                log.write(raw)
-                log.flush()
-                _echo(raw)
+                if log is not None:
+                    try:
+                        log.write(raw)
+                        log.flush()
+                    except OSError as exc:
+                        print(f"warning: cannot write {log_path} ({exc}); carrying on without it", file=sys.stderr)
+                        log = _close(log)
+                if echo:
+                    try:
+                        _echo(raw)
+                    except (OSError, ValueError):             # BrokenPipeError is an OSError; a closed stdout is a ValueError
+                        echo = False
         except BaseException:
-            proc.kill()
+            _kill(proc)
             raise
         finally:
+            timer.cancel()
             proc.stdout.close()
-        return proc.wait()
+        code = proc.wait()
+        if timed_out.is_set():
+            print(f"error: process_cast was stopped after {limit:g} s (LDEO_IX_RUN_TIMEOUT)", file=sys.stderr)
+            return 1
+        return code
+    finally:
+        if log is not None:
+            _close(log)
+
+
+def _close(log):
+    try:
+        log.close()
+    except OSError:
+        pass
+    return None
 
 
 def octave_version() -> str:

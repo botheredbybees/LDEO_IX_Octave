@@ -256,3 +256,194 @@ print(json.dumps({"loaded": [m for m in bad if sys.modules[m] is not None]}))
     assert done.returncode == 0, done.stderr
     assert json.loads(done.stdout.splitlines()[-1]) == {"loaded": []}
     assert "f.ladcpdo" in (data / "set_cast_params.m").read_text()
+
+
+# --- fix round 1 (review of Task 6): the job's own fields are an allowlist; strict numbers; timeout; log robustness ---
+
+import time                                                   # noqa: E402
+
+from ldeo_ix_octave import config as host_config, jobspec     # noqa: E402
+from test_jobspec import DOC as HOST_DOC                      # noqa: E402
+
+
+def full_doc():
+    doc = json.loads(json.dumps(HOST_DOC))
+    doc["defaults"]["ctd"] = {"header_lines": 3, "fields_per_line": 6, "time_field": 1, "pressure_field": 2, "temperature_field": 3,
+                              "salinity_field": 4, "badvals": -9.99e-29, "time_base": 0}
+    doc["defaults"]["nav"] = {"header_lines": 1, "fields_per_line": 5, "time_field": 1, "lat_field": 2, "lon_field": 3, "time_base": 0, "error": 30}
+    return doc
+
+
+def test_the_allowlists_equal_what_job_for_produces_and_what_config_defines():
+    cruise = parse_cruise(full_doc(), Path("/tmp"))
+    fields = job_for(cruise, cruise.casts[0])["fields"]
+    assert image_run.ALLOWED_FIELDS == set(fields)
+    assert image_run.CTD_KEYS == host_config.CTD_FIELD_KEYS
+    assert image_run.NAV_KEYS == host_config.NAV_FIELD_KEYS
+    assert set(image_run.EXTRA_KEYS) == set(host_config.EXTRA_SETTINGS)
+    assert {k[4:] for k in fields if k.startswith("ctd_")} == set(host_config.CTD_FIELD_KEYS)
+    assert {k[4:] for k in fields if k.startswith("nav_")} == set(host_config.NAV_FIELD_KEYS)
+
+
+def test_the_full_job_for_output_is_accepted(mounts):
+    root, data = mounts
+    doc = full_doc()
+    doc["casts"][0]["ctd"] = {"cnv": "ctd/4.cnv"}
+    del doc["casts"][0]["sadcp"]
+    cruise = parse_cruise(doc, Path("/tmp"))
+    text = image_run.prepare(job_for(cruise, cruise.casts[0]), data)
+    assert "f.ctd_header_lines = 3;" in text and "f.nav_fields_per_line = 5;" in text and "p.nav_error = 30.0;" in text
+
+
+def test_the_schema_and_safe_name_constants_match_the_host_side():
+    assert image_run.SUPPORTED_SCHEMA == jobspec.SCHEMA
+    assert image_run._SAFE_NAME.pattern == host_config._SAFE_NAME.pattern
+
+
+def test_critical_checkpoints_steps_cannot_carry_octave_code(mounts):
+    root, data = mounts
+    job = cnv_job()
+    job["fields"]["checkpoints_steps"] = "1:16; system('touch /tmp/pwned')"
+    with pytest.raises(image_run.JobError, match="checkpoints_steps"):
+        image_run.prepare(job, data)
+    assert not (data / "set_cast_params.m").exists()
+
+
+@pytest.mark.parametrize("payload", ["x\nsystem('id')\n%", "/etc/passwd"])
+def test_critical_fields_sadcp_is_refused_even_when_job_sadcp_is_null(mounts, payload):
+    root, data = mounts
+    job = cnv_job()
+    assert job["sadcp"] is None
+    job["fields"]["sadcp"] = payload
+    with pytest.raises(image_run.JobError, match="sadcp"):
+        image_run.prepare(job, data)
+    assert not (data / "set_cast_params.m").exists()
+
+
+@pytest.mark.parametrize("key", ["ctd", "drot", "checkpoints_file", "res_file", "checkpoints_steps", "id", "btrk_mode", "btrk_used", "nav_time_bogus", "bogus"])
+def test_any_field_outside_the_allowlist_is_named_in_the_error(mounts, key):
+    root, data = mounts
+    job = cnv_job()
+    job["fields"][key] = 1
+    with pytest.raises(image_run.JobError, match=key):
+        image_run.prepare(job, data)
+
+
+@pytest.mark.parametrize("extra", [{"drot": 3}, {"zbottom": 600.0, "bogus": 1}, {"ctdmaxlag": 0}, {"zbottom": -5.0}, {"ctdmaxlag": 300.5},
+                                   {"zbottom": "646"}, {"ctdmaxlag": True}, {"zbottom": float("nan")}])
+def test_extra_params_are_limited_to_the_known_settings_and_ranges(mounts, extra):
+    root, data = mounts
+    job = cnv_job()
+    job["fields"]["extra_params"] = extra
+    with pytest.raises(image_run.JobError, match="extra_params"):
+        image_run.prepare(job, data)
+
+
+@pytest.mark.parametrize("key,value", [
+    ("ctd_badvals", "nan"), ("lat", "inf"), ("lat", float("inf")), ("lon", float("nan")), ("lat", True),
+    ("ctd_header_lines", "3"), ("ctd_header_lines", "3;x"), ("ctd_header_lines", 3.0), ("ctd_time_field", True), ("nav_lat_field", 2.5),
+    ("nav_time_base", "0"), ("ladcp_cast", "4"), ("ladcp_cast", 4.0), ("nav_error", "30"), ("lon", [1])])
+def test_numbers_must_be_real_numbers_of_the_right_kind(mounts, key, value):
+    root, data = mounts
+    job = cnv_job()
+    job["fields"][key] = value
+    with pytest.raises(image_run.JobError):
+        image_run.prepare(job, data)
+
+
+@pytest.mark.parametrize("vector", [[10 ** 400, 1, 1, 1, 1, 1], [2026, 6, 17, 1, 10, float("nan")], [2026, 6, 17, 1, 10, True], "2026", 5])
+def test_a_bad_time_vector_is_a_job_error_not_an_overflow(mounts, vector):
+    root, data = mounts
+    job = cnv_job()
+    job["fields"]["time_start"] = vector
+    with pytest.raises(image_run.JobError, match="time_start"):
+        image_run.prepare(job, data)
+
+
+def test_hex_and_contour_variants_go_through_the_converters(mounts, monkeypatch):
+    from webapp import quick_convert, sadcp_convert
+    root, data = mounts
+    seen = {}
+
+    def fake_ctd(hex_path, xmlcon_path, data_root):
+        seen["ctd"] = (hex_path, xmlcon_path, data_root)
+        return "quick_convert/4.UNVALIDATED_QUICKCONVERT.cnv"
+
+    def fake_sadcp(contour_dir, data_root):
+        seen["sadcp"] = (contour_dir, data_root)
+        return "sadcp_convert/x.mat"
+
+    monkeypatch.setattr(quick_convert, "convert", fake_ctd)
+    monkeypatch.setattr(sadcp_convert, "convert", fake_sadcp)
+    cruise = parse_cruise(json.loads(json.dumps(HOST_DOC)), Path("/tmp"))
+    text = image_run.prepare(job_for(cruise, cruise.casts[0]), data)
+    assert seen["ctd"] == (root.resolve() / "ctd" / "4.hex", root.resolve() / "ctd" / "4.XMLCON", data)
+    assert seen["sadcp"] == (root.resolve() / "codas" / "contour", data)
+    assert "f.ctd = 'quick_convert/4.UNVALIDATED_QUICKCONVERT.cnv';" in text and "f.sadcp = 'sadcp_convert/x.mat';" in text
+
+
+def test_the_sadcp_mat_variant_writes_the_mount_resolved_path(mounts):
+    root, data = mounts
+    doc = json.loads(json.dumps(HOST_DOC))
+    doc["casts"][0]["ctd"] = {"cnv": "ctd/4.cnv"}
+    doc["casts"][0]["sadcp"] = {"mat": "sadcp/x.mat"}
+    cruise = parse_cruise(doc, Path("/tmp"))
+    job = job_for(cruise, cruise.casts[0])
+    assert job["sadcp"] == {"mat": "sadcp/x.mat"}
+    text = image_run.prepare(job, data)
+    assert f"f.sadcp = '{root.resolve()}/sadcp/x.mat';" in text
+    job["sadcp"] = {"mat": "../x.mat"}
+    with pytest.raises(image_run.JobError, match="sadcp.mat"):
+        image_run.prepare(job, data)
+
+
+def test_run_octave_stops_a_run_that_outlasts_the_timeout(mounts, tmp_path, monkeypatch, capsys):
+    root, data = mounts
+    _fake_octave(tmp_path, monkeypatch, "echo started; sleep 30\n")      # a child of the shell: the whole group must go
+    monkeypatch.setenv("LDEO_IX_RUN_TIMEOUT", "1")
+    begin = time.monotonic()
+    assert image_run.run_octave(4, 1, data, data / "run.log") == 1
+    assert time.monotonic() - begin < 15
+    assert "LDEO_IX_RUN_TIMEOUT" in capsys.readouterr().err
+    assert "started" in (data / "run.log").read_text()
+
+
+def test_a_bad_timeout_setting_falls_back_to_the_default(monkeypatch, capsys):
+    monkeypatch.setenv("LDEO_IX_RUN_TIMEOUT", "soon")
+    assert image_run._timeout() == image_run.DEFAULT_TIMEOUT and "LDEO_IX_RUN_TIMEOUT" in capsys.readouterr().err
+    monkeypatch.setenv("LDEO_IX_RUN_TIMEOUT", "-3")
+    assert image_run._timeout() == image_run.DEFAULT_TIMEOUT
+    monkeypatch.delenv("LDEO_IX_RUN_TIMEOUT")
+    assert image_run._timeout() == 14400
+
+
+def test_a_log_that_cannot_be_opened_does_not_stop_octave(mounts, tmp_path, monkeypatch, capsys):
+    root, data = mounts
+    _fake_octave(tmp_path, monkeypatch, "echo fine; exit 0\n")
+    assert image_run.run_octave(4, 1, data, data / "no_such_dir" / "run.log") == 0
+    captured = capsys.readouterr()
+    assert "warning" in captured.err and "fine" in captured.out
+
+
+@pytest.mark.skipif(not os.path.exists("/dev/full"), reason="needs /dev/full")
+def test_a_log_that_cannot_be_written_does_not_stop_octave(mounts, tmp_path, monkeypatch, capsys):
+    root, data = mounts
+    _fake_octave(tmp_path, monkeypatch, "echo one; echo two; exit 0\n")
+    assert image_run.run_octave(4, 1, data, "/dev/full") == 0
+    captured = capsys.readouterr()
+    assert captured.err.count("warning") == 1 and "one" in captured.out and "two" in captured.out
+
+
+def test_a_broken_stdout_does_not_abort_a_good_run(mounts, tmp_path, monkeypatch):
+    root, data = mounts
+    _fake_octave(tmp_path, monkeypatch, "echo one; echo two; exit 0\n")
+    calls = []
+
+    def broken(raw):
+        calls.append(raw)
+        raise BrokenPipeError
+
+    monkeypatch.setattr(image_run, "_echo", broken)
+    assert image_run.run_octave(4, 1, data, data / "run.log") == 0
+    assert len(calls) == 1                                    # echoing stopped after the first failure
+    assert (data / "run.log").read_text() == "one\ntwo\n"
