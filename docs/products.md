@@ -80,7 +80,7 @@ The package does not decide whether a cast is good, and LDEO_IX gives no single 
 
 ### 1. Read LDEO_IX's own warnings, not the count
 
-`ldeo-ix report` shows a `warnings` column. It counts every line in `V7/<name>.log` that contains the word "warning" in any capitals. For the example that is 9,145 lines, and nearly all of them are Octave's notices about the MATLAB code (`warning: missing semicolon ...`, `warning: called from ...`). Only 5 do not start with the lowercase `warning:` Octave prints. Use the number to spot a cast that is very different from the others in the same cruise, not as a score.
+`ldeo-ix report` shows a `warnings` column. It counts the lines in `V7/<name>.log` that contain the capitalised word `WARNING`, which is how LDEO_IX marks its own warnings (a banner of `WARNING` words, and lines such as `** WARNING  check ambiguity velocity setting in CMD-file   **`). It does not count Octave's own lower-case `warning:` notices about the MATLAB code (`warning: missing semicolon ...`, `warning: called from ...`): the example's log has about 9,000 of them and they say nothing about the cast. A banner is one line, so the number is a rough count of how many warnings LDEO_IX raised, not a score. A cast whose number is very different from the others in the same cruise is worth a look.
 
 To see LDEO_IX's own warnings, leave out Octave's:
 

@@ -78,3 +78,14 @@ def test_the_warnings_column_is_blank_when_there_is_no_log(tmp_path):
     assert rows["c4"]["warnings"] == "" and rows["c5"]["warnings"] == ""    # unreadable record; failed cast with no log
     runner.run_cruise(cruise, FakeDocker(), "img", stations=[4], out=lambda *_: None)
     assert {r["cast"]: r for r in report.collect(cruise)}["c4"]["warnings"] == 1
+
+
+def test_only_ldeo_ix_own_warning_lines_are_counted(tmp_path):
+    log = tmp_path / "V7" / "c.log"
+    log.parent.mkdir()
+    log.write_text("################ [003] step 16: PLOT RESULTS & SHOW WARNINGS ####\n"
+                   " WARNING WARNING WARNING WARNING\n"
+                   "warning: implicit conversion\nwarning: called from\n"
+                   "** WARNING  check ambiguity velocity setting in CMD-file   **\n"
+                   "Warning: non-constant ping rate\n", encoding="utf-8")
+    assert report._warnings(tmp_path, "c") == 2

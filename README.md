@@ -105,10 +105,10 @@ ldeo-ix report
 
 ```
 cast  stn  status  finished (UTC)        warnings  image         upstream
-003   3    ok      2026-12-01T02:12:38Z  9145      8e02ab8c6ce5  ecfda32
+003   3    ok      2026-12-01T02:12:38Z  3         8e02ab8c6ce5  ecfda32
 ```
 
-The `warnings` column counts every line of the cast's log that contains the word "warning". Most of them are Octave's own compatibility notices about the MATLAB code (this cast's log has 9,145 such lines, and only 5 of them do not start with the lowercase `warning:` that Octave prints). Use the number to spot a cast that differs a lot from the others, not as a quality score; [docs/products.md](docs/products.md) says how to find LDEO_IX's own warnings.
+The `warnings` column counts the lines of the cast's log that contain the capitalised word `WARNING`, which is how LDEO_IX marks its own warnings. Octave's own lower-case `warning:` notices about the MATLAB code (about 9,000 for this cast) are not counted. Use the number to spot a cast that differs a lot from the others, not as a quality score; [docs/products.md](docs/products.md) says how to read the warnings.
 
 The profile is `results/003/V7/003.lad`, and `results/003/provenance.json` records the code and inputs that made it. [docs/quickstart.md](docs/quickstart.md) goes through the example step by step and explains every file.
 

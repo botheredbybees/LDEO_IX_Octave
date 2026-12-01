@@ -89,10 +89,10 @@ ldeo-ix report
 
 ```
 cast  stn  status  finished (UTC)        warnings  image         upstream
-003   3    ok      2026-12-01T02:12:38Z  9145      8e02ab8c6ce5  ecfda32
+003   3    ok      2026-12-01T02:12:38Z  3         8e02ab8c6ce5  ecfda32
 ```
 
-The table reads each cast's `provenance.json` and needs no Docker. `status` is `ok`, `not run`, `FAILED (exit N)`, `FAILED (not started)`, `FAILED (no output)`, `interrupted`, or `unreadable record`. `image` is the first 12 characters of the image id that processed the cast, and `upstream` the first 7 of the upstream LDEO_IX commit. `warnings` counts every line of the cast's log that contains the word "warning"; most are Octave's own notices, so read [products.md](products.md) before you rely on it.
+The table reads each cast's `provenance.json` and needs no Docker. `status` is `ok`, `not run`, `FAILED (exit N)`, `FAILED (not started)`, `FAILED (no output)`, `interrupted`, or `unreadable record`. `image` is the first 12 characters of the image id that processed the cast, and `upstream` the first 7 of the upstream LDEO_IX commit. `warnings` counts the lines of the cast's log that contain the capitalised word `WARNING` (LDEO_IX's own warnings; Octave's lower-case `warning:` notices are not counted); read [products.md](products.md) before you rely on it.
 
 ### 4. Look at what you got
 
