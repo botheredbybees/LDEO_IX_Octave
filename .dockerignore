@@ -7,10 +7,10 @@ LICENSE
 examples/
 test_data/
 nuyina_data/
-.venv*/
+**/.venv*/
 results/
 **/__pycache__/
-.pytest_cache/
+**/.pytest_cache/
 .superpowers/
-*.egg-info/
+**/*.egg-info/
 docs/

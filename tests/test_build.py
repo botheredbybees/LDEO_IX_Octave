@@ -1,3 +1,4 @@
+import re
 from pathlib import Path
 
 import pytest
@@ -147,3 +148,24 @@ def test_cli_build_calls_docker_build_and_reports_a_missing_docker(tmp_path, cap
     assert cli.main(["build", "--context", str(c)], docker=down) == 2 and not down.calls
     assert "install Docker" in capsys.readouterr().err
     assert cli.main(["build", "--context", str(tmp_path)], docker=fake) == 2
+
+
+def test_the_dockerfile_defaults_match_image_yaml():
+    # `ldeo-ix build` always passes build args, but a bare `docker build .` must label the image truthfully too
+    repo = build.find_context()
+    text = (repo / "Dockerfile").read_text(encoding="utf-8")
+    defaults = dict(re.findall(r"^ARG (LDEO_IX_[A-Z_]+)=(\S+)$", text, re.M))
+    s = build.load_image_settings(repo)
+    assert defaults == {"LDEO_IX_UPSTREAM_REPO": s.repo, "LDEO_IX_UPSTREAM_REF": s.ref, "LDEO_IX_SERIES": s.series}
+
+
+def test_a_missing_git_is_a_build_error_not_a_traceback(tmp_path):
+    c = ctx(tmp_path)
+    (c / "patches" / "ix15").mkdir(parents=True)
+    (c / "patches" / "ix15" / "series").write_text("")
+
+    def no_git(*a, **k):
+        raise FileNotFoundError(2, "No such file or directory")
+
+    with pytest.raises(BuildError, match="git"):
+        build.stage_context(c, build.load_image_settings(c), tmp_path / "work", runner=no_git)

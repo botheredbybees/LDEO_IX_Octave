@@ -1,6 +1,7 @@
 """Runs INSIDE the image: one cast from one job.json. Standard library plus the webapp modules. No HTTP, no PyYAML.
 
-Do not import config.py, checks.py or yaml here: the image has no PyYAML.
+Do not import config.py, checks.py or yaml here: this module must not need PyYAML (the image happens to have it, pulled in by a
+webapp dependency, but nothing here may rely on that).
 
 Exit codes: 0 processed, 1 Octave failed or wrote no output, 2 the job is wrong (nothing was run).
 """

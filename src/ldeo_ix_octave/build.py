@@ -76,7 +76,10 @@ def stage_context(context, settings, workdir, runner=subprocess.run) -> Path:
     env = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}          # a private or wrong repo must fail, not wait for a password
     for argv in (["git", "clone", "--quiet", "--", settings.repo, str(clone)],
                  ["git", "-C", str(clone), "checkout", "--quiet", "--detach", settings.ref]):
-        done = runner(argv, capture_output=True, text=True, env=env, stdin=subprocess.DEVNULL)
+        try:
+            done = runner(argv, capture_output=True, text=True, env=env, stdin=subprocess.DEVNULL)
+        except OSError as exc:
+            raise BuildError(f"cannot run git ({exc.strerror or exc}); install git to build from another upstream ref") from exc
         if done.returncode != 0:
             raise BuildError(f"could not fetch {settings.repo} at {settings.ref}: {(done.stderr or '').strip()[-200:]}")
     shutil.rmtree(clone / ".git")
