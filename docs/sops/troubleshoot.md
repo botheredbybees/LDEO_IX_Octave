@@ -55,7 +55,7 @@ You know which of these it was: the file `cruise.yaml` or one of the files it na
    ldeo-ix report
    ```
 
-   Read the `status` column: `ok`; `not run` (no record: it has not been run, or its results folder was removed); `FAILED (exit N)`; `FAILED (not started)` (no container started: Docker or the files); `FAILED (no output)` (Octave ended without writing its result); `interrupted` (Ctrl-C or a closed terminal); `unreadable record` (`provenance.json` is damaged: run the cast again); `ok (inputs changed)` (an input file changed while the cast ran: run it again); `stale (cruise.yaml changed)` (the cast's input files in `cruise.yaml` differ from those in its record: run it again).
+   Read the `status` column: `ok`; `not run` (no record: it has not been run, or its results folder was removed); `FAILED (exit N)`; `FAILED (not started)` (no container started: Docker or the files); `FAILED (no output)` (Octave ended without writing its result); `interrupted` (Ctrl-C or a closed terminal); `unreadable record` (`provenance.json` is damaged: run the cast again); `ok (inputs changed)` (an input file changed while the cast ran: run it again); `stale (input files changed)` (the cast's input files in `cruise.yaml` differ from those in its record: run it again).
 
 6. For a cast that is `FAILED (exit 1)` or `FAILED (no output)`, read the end of its log. The cause is the last line that starts `error:`, not the lines starting `warning:` (Octave prints thousands of those and they are normal). The line `################ [003] step N: ...` above the `error:` line says which of the 17 steps failed.
 

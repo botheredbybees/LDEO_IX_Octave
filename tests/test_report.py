@@ -132,7 +132,7 @@ def test_a_record_whose_input_list_differs_from_the_cruise_file_is_stale(tmp_pat
     other = copy.deepcopy(DOC)
     other["casts"][0]["ladcp"] = {"down": "ladcp/d.000"}              # the up-looker was dropped from the cruise file
     row = report.collect(parse_cruise(other, tmp_path))[0]
-    assert row["status"] == "stale (cruise.yaml changed)"
+    assert row["status"] == "stale (input files changed)"
     # the same set of paths, whatever the hashes, is not stale; neither is a record with no input list at all
     assert report.collect(_good_run(tmp_path, inputs={p: None for p in json.loads(
         (tmp_path / "data/results/c4/provenance.json").read_text())["inputs"]}))[0]["status"] == "ok"

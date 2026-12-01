@@ -81,7 +81,7 @@ def collect(cruise) -> list:
             continue
         code = record["exit_code"]
         if _stale(cast, record):
-            rows.append(_row(cast, "stale (cruise.yaml changed)", record))
+            rows.append(_row(cast, "stale (input files changed)", record))
             continue
         try:
             has_output = (results / "V7" / f"{cast.name}.mat").is_file()

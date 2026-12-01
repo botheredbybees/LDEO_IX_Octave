@@ -204,7 +204,7 @@ All commands below use the example, station 3, cast name `003`. The numbers quot
 | `grep: results/003/V7/003.log: No such file or directory` | The cast has not run, or is called something else. `ldeo-ix report` shows `not run` for a cast without a record. Use the cast name from `cruise.yaml`. |
 | `can not find SADCP data file:` for a cast that was given shipboard ADCP data | The SADCP file was not found or not used. Check the `sadcp:` entry of the cast and the folder `results/003/sadcp_convert/` ([convert-ctd-and-sadcp.md](convert-ctd-and-sadcp.md)). |
 | `ldeo-ix report` shows `unreadable record` | `provenance.json` is not valid. Run the cast again. |
-| `ldeo-ix report` shows `ok (inputs changed)` or `stale (cruise.yaml changed)` | An input file changed while the cast ran, or the cast's input files in `cruise.yaml` are no longer the ones its record lists. Do not judge the profile as the result of the files you have now: run the cast again. |
+| `ldeo-ix report` shows `ok (inputs changed)` or `stale (input files changed)` | An input file changed while the cast ran, or the cast's input files in `cruise.yaml` are no longer the ones its record lists. Do not judge the profile as the result of the files you have now: run the cast again. |
 | The `.lad` header shows `Start_Time  = 17:36:23.313` while the profile starts later (here 18:00:45) | The cast was restarted with `--from-step`. The profile is the same, but judge the cast from a full run. |
 
 ## Related

@@ -252,3 +252,12 @@ def test_tree_sha256_is_the_hash_of_sorted_path_and_file_hash_lines(tmp_path):
     assert stage.tree_sha256(tmp_path) == want
     (tmp_path / "a.m").write_bytes(b"a\n")          # byte exact: a changed line ending changes the hash
     assert stage.tree_sha256(tmp_path) != want
+
+
+def test_a_ds_store_file_does_not_change_the_tree_hash(tmp_path):
+    (tmp_path / "a.m").write_text("x")
+    before = stage.tree_sha256(tmp_path)
+    (tmp_path / ".DS_Store").write_bytes(b"finder")
+    (tmp_path / "sub").mkdir()
+    (tmp_path / "sub" / ".DS_Store").write_bytes(b"finder")
+    assert stage.tree_sha256(tmp_path) == before
