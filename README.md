@@ -52,8 +52,8 @@ ldeo-ix version
 `ldeo-ix build` needs the clone: the Dockerfile and `ldeo_ix/` are not part of the installed package. It builds the image `ldeo-ix-octave:ix15` on your machine and takes several minutes the first time. No ready-made image exists, so everyone builds their own. `ldeo-ix version` prints the package version and the image it found, for example:
 
 ```
-ldeo-ix-octave 0.1.0.dev0
-image ldeo-ix-octave:ix15 sha256:8e02ab8c6ce5 upstream ecfda32 series ix15
+ldeo-ix-octave 0.1.0
+image ldeo-ix-octave:ix15 sha256:3a1cc772d8c2 upstream ecfda32 series ix15
 ```
 
 (The image id on your machine will differ.)
@@ -98,11 +98,11 @@ The two warnings are expected here (the LADCP started recording about three minu
 ldeo-ix run
 ```
 
-This takes about 4 to 5 minutes on a laptop (267 seconds were measured). `ldeo-ix run` checks again, then starts one container per cast and shows everything Octave prints (about 28,000 lines; the same text is kept in `results/003/run.log`). It ends with:
+This takes about 4 to 5 minutes on a laptop (227 seconds were measured in the last check; 213 to 267 seconds earlier). `ldeo-ix run` checks again, then starts one container per cast and shows everything Octave prints (about 28,000 lines; the same text is kept in `results/003/run.log`). It ends with:
 
 ```
 == cast 3 (003) ==
--- cast 3: ok in 267 s
+-- cast 3: ok in 227 s
 1 of 1 cast(s) processed
 ```
 
@@ -114,7 +114,7 @@ ldeo-ix report
 
 ```
 cast  stn  status  finished (UTC)        warnings  image         upstream
-003   3    ok      2026-12-01T02:12:38Z  4         8e02ab8c6ce5  ecfda32
+003   3    ok      2026-12-01T03:36:07Z  4         3a1cc772d8c2  ecfda32
 ```
 
 The `warnings` column counts the lines of the cast's log that LDEO_IX marked as its own warnings: lines with the capitalised word `WARNING` (a banner counts as two lines) and lines starting `Warning:`. Octave's own lower-case `warning:` notices about the MATLAB code (about 9,000 for this cast) are not counted. So it is a rough count of warning lines, not of distinct warnings (this cast has two warnings, which give 4 lines). Use it to spot a cast that differs a lot from the others, not as a quality score; [docs/products.md](docs/products.md) says how to read the warnings. After a run resumed with `--from-step`, the log and so this number cover only the steps that were run again.
@@ -175,7 +175,7 @@ A bug in the tool itself (an unexpected exception) prints a Python traceback and
 - [docs/vessel-data-preparation.md](docs/vessel-data-preparation.md): what each input file must look like, and moving from the old `scripts/process_cast.sh` (removed in 0.1.0).
 - [docs/adapters.md](docs/adapters.md): getting your own ship's data into that shape, with two worked examples.
 - [docs/products.md](docs/products.md): what each output file is and how to judge a cast.
-- `docs/sops/`: step-by-step procedures, one per task (install, prepare your data, process a cast, check the results, update the image and so on).
+- [docs/sops/](docs/sops/README.md): step-by-step procedures, one per task (install, prepare your data, process a cast, check the results, update the image and so on).
 - [CHANGES.md](CHANGES.md): every change made to LDEO_IX, and how the result compares with MATLAB.
 - [NOTICE.md](NOTICE.md): provenance and licence status of the third-party code.
 

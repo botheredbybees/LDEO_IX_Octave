@@ -24,7 +24,7 @@ And on your machine: the package installed (`ldeo-ix version` works) and the ima
 
 ```
 ldeo-ix-octave 0.1.0
-image ldeo-ix-octave:ix15 sha256:8e02ab8c6ce5 upstream ecfda32 series ix15
+image ldeo-ix-octave:ix15 sha256:3a1cc772d8c2 upstream ecfda32 series ix15
 ```
 
 ## The example in full
@@ -63,11 +63,11 @@ checked 1 cast(s): 0 error(s), 2 warning(s)
 ldeo-ix run
 ```
 
-`ldeo-ix run` repeats the check and refuses to start if there is an error. Then it starts one container for each cast and shows everything Octave prints, about 28,000 lines (the same text goes to `results/003/run.log`). It takes about 4 to 5 minutes on a laptop (267 seconds were measured for this page; the example's README quotes a similar figure). The run ends with:
+`ldeo-ix run` repeats the check and refuses to start if there is an error. Then it starts one container for each cast and shows everything Octave prints, about 28,000 lines (the same text goes to `results/003/run.log`). It takes about 4 to 5 minutes on a laptop (227 seconds were measured for this page; the example's README quotes a similar figure). The run ends with:
 
 ```
 == cast 3 (003) ==
--- cast 3: ok in 267 s
+-- cast 3: ok in 227 s
 1 of 1 cast(s) processed
 ```
 
@@ -93,7 +93,7 @@ ldeo-ix report
 
 ```
 cast  stn  status  finished (UTC)        warnings  image         upstream
-003   3    ok      2026-12-01T02:12:38Z  4         8e02ab8c6ce5  ecfda32
+003   3    ok      2026-12-01T03:36:07Z  4         3a1cc772d8c2  ecfda32
 ```
 
 The table reads each cast's `provenance.json` and needs no Docker. `status` is `ok`, `not run`, `FAILED (exit N)`, `FAILED (not started)`, `FAILED (no output)`, `interrupted`, or `unreadable record`. `image` is the first 12 characters of the image id that processed the cast, and `upstream` the first 7 of the upstream LDEO_IX commit. `warnings` counts the lines of the cast's log that LDEO_IX marked as its own warnings (lines with the capitalised word `WARNING`, where a banner is two lines, and lines starting `Warning:`). Octave's own lower-case `warning:` notices (about 9,000 for this cast) are not counted. It is a rough count of warning lines, not of distinct warnings: this cast has two warnings, which give 4 lines. Read [products.md](products.md) before you rely on it.

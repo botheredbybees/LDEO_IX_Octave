@@ -1,7 +1,7 @@
 # `ldeo-ix` command and SOP set for data officers at other organisations — Design
 
 Date: 2026-12-01
-Status: Approved (decisions of 2026-12-01 applied)
+Status: Implemented in 0.1.0 (local; not yet released)
 
 ## Context
 
@@ -160,6 +160,7 @@ Modelled on `free_underway_data`. All in this repository; the SOP copies are pub
 
 ## Open questions
 
-- Package name on PyPI, if it is ever published (`ldeo-ix-octave` is free at the time of writing, unchecked).
-- Whether the web form's own tests move under `tests/` or stay in `webapp/tests/` (stay, unless the move is free).
-- Further `extra` settings beyond `zbottom` and `ctdmaxlag` are added as real casts need them, each with a test (see "`cruise.yaml`").
+- Package name on PyPI, if it is ever published (`ldeo-ix-octave` is free at the time of writing, unchecked). **Outcome (2026-12-01): still unchecked; 0.1.0 is not published to PyPI.**
+- Whether the web form's own tests move under `tests/` or stay in `webapp/tests/` (stay, unless the move is free). **Outcome: they stayed in `webapp/tests/`.**
+- Further `extra` settings beyond `zbottom` and `ctdmaxlag` are added as real casts need them, each with a test (see "`cruise.yaml`"). **Outcome: the `extra` list in 0.1.0 is `zbottom` and `ctdmaxlag`.**
+- The example cruise. **Outcome: `examples/p16n_2015_cast003` (GO-SHIP P16N 2015 station 3, with LDEO's archived solution as the reference), not a synthetic `examples/fake_cruise`.**
