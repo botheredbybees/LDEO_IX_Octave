@@ -44,7 +44,7 @@ Time: about 10 minutes for the tests (the Docker test alone took 4 minutes 11 se
    python3.12 -m venv .venv312 && . .venv312/bin/activate && pip install ".[dev]" -r webapp/requirements-dev.txt -r magdec/requirements.txt
    ```
 
-   It ends with a `Successfully installed ...` line that lists many packages (`ldeo-ix-octave-0.1.0.dev0` among them). If `.venv312` exists, `. .venv312/bin/activate` and run `pip install ".[dev]"` again.
+   It ends with a `Successfully installed ...` line that lists many packages (`ldeo-ix-octave-0.1.0` among them). If `.venv312` exists, `. .venv312/bin/activate` and run `pip install ".[dev]"` again.
 
 3. Build the image from this commit.
 

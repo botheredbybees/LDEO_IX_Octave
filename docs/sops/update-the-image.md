@@ -39,7 +39,7 @@ Time: about 10 minutes of your attention. The rebuild takes seconds when only a 
    Expect, with your own image id:
 
    ```
-   ldeo-ix-octave 0.1.0.dev0
+   ldeo-ix-octave 0.1.0
    image ldeo-ix-octave:ix15 sha256:d4ef88a3d74f upstream ecfda32 series ix15
    ```
 
@@ -95,9 +95,9 @@ Time: about 10 minutes of your attention. The rebuild takes seconds when only a 
    The last lines read:
 
    ```
-       Uninstalling ldeo-ix-octave-0.1.0.dev0:
-         Successfully uninstalled ldeo-ix-octave-0.1.0.dev0
-   Successfully installed ldeo-ix-octave-0.1.0.dev0
+       Uninstalling ldeo-ix-octave-0.1.0:
+         Successfully uninstalled ldeo-ix-octave-0.1.0
+   Successfully installed ldeo-ix-octave-0.1.0
    ```
 
 6. Build the new image. Needs internet if a layer changed. The tag `ldeo-ix-octave:ix15` now moves to the new image; the old one keeps its second name from step 2.
@@ -124,7 +124,7 @@ Time: about 10 minutes of your attention. The rebuild takes seconds when only a 
    Expect the same upstream value and series as in step 1 (unless this update changed them on purpose), and a new image id:
 
    ```
-   ldeo-ix-octave 0.1.0.dev0
+   ldeo-ix-octave 0.1.0
    image ldeo-ix-octave:ix15 sha256:3a1cc772d8c2 upstream ecfda32 series ix15
    ```
 

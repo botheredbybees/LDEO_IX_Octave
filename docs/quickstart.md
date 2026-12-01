@@ -23,7 +23,7 @@ For each cast you need:
 And on your machine: the package installed (`ldeo-ix version` works) and the image built (`ldeo-ix build`). `ldeo-ix version` prints the image line when the image is there:
 
 ```
-ldeo-ix-octave 0.1.0.dev0
+ldeo-ix-octave 0.1.0
 image ldeo-ix-octave:ix15 sha256:8e02ab8c6ce5 upstream ecfda32 series ix15
 ```
 

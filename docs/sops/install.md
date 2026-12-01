@@ -15,7 +15,7 @@ Time: about 15 minutes of your attention, plus the first image build, which down
 `ldeo-ix version` prints two lines, the second one naming the image:
 
 ```
-ldeo-ix-octave 0.1.0.dev0
+ldeo-ix-octave 0.1.0
 image ldeo-ix-octave:ix15 sha256:8f1907d8ceab upstream ecfda32 series ix15
 ```
 
@@ -111,7 +111,7 @@ The image id (`8f1907d8ceab` here) will be different on your machine. The packag
    The last line of the output reads:
 
    ```
-   Successfully installed PyYAML-6.0.4 ldeo-ix-octave-0.1.0.dev0
+   Successfully installed PyYAML-6.0.4 ldeo-ix-octave-0.1.0
    ```
 
    (The PyYAML version may differ.) It takes about 5 seconds. Your prompt now starts with `(.venv)`. **Each time you open a new terminal, switch the environment on again with `. .venv/bin/activate` from this folder** before you use `ldeo-ix`.
@@ -125,7 +125,7 @@ The image id (`8f1907d8ceab` here) will be different on your machine. The packag
    On a machine that has no image yet, expect:
 
    ```
-   ldeo-ix-octave 0.1.0.dev0
+   ldeo-ix-octave 0.1.0
    image ldeo-ix-octave:ix15: not found (build it with 'ldeo-ix build', or fetch it with 'ldeo-ix pull')
    ```
 
@@ -155,7 +155,7 @@ The image id (`8f1907d8ceab` here) will be different on your machine. The packag
     Expect:
 
     ```
-    ldeo-ix-octave 0.1.0.dev0
+    ldeo-ix-octave 0.1.0
     image ldeo-ix-octave:ix15 sha256:d4ef88a3d74f upstream ecfda32 series ix15
     ```
 

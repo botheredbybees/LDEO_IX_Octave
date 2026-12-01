@@ -112,7 +112,7 @@ Time: about 5 minutes for each part. Processing a cast again after a rollback ta
    pip install .
    ```
 
-   Each log line is a commit id and its subject. `git checkout` prints a note that you are in "detached HEAD" state (you are looking at an old version, not on your branch); that is expected. `pip install .` ends with `Successfully installed ldeo-ix-octave-0.1.0.dev0`, and `ldeo-ix version` answers. To rebuild the old image from that version, run `ldeo-ix build --tag ldeo-ix-octave:ix15-old` (it takes the tag you give, so the current one is not moved; this build was not run for this page). To come back to the newest version:
+   Each log line is a commit id and its subject. `git checkout` prints a note that you are in "detached HEAD" state (you are looking at an old version, not on your branch); that is expected. `pip install .` ends with `Successfully installed ldeo-ix-octave-0.1.0`, and `ldeo-ix version` answers. To rebuild the old image from that version, run `ldeo-ix build --tag ldeo-ix-octave:ix15-old` (it takes the tag you give, so the current one is not moved; this build was not run for this page). To come back to the newest version:
 
    ```bash
    git checkout master
@@ -190,16 +190,16 @@ Time: about 5 minutes for each part. Processing a cast again after a rollback ta
     It lists the files it will remove and asks:
 
     ```
-    Found existing installation: ldeo-ix-octave 0.1.0.dev0
-    Uninstalling ldeo-ix-octave-0.1.0.dev0:
+    Found existing installation: ldeo-ix-octave 0.1.0
+    Uninstalling ldeo-ix-octave-0.1.0:
       Would remove:
         /home/me/software/LDEO_IX_Octave/.venv/bin/ldeo-ix
-        /home/me/software/LDEO_IX_Octave/.venv/lib/python3.12/site-packages/ldeo_ix_octave-0.1.0.dev0.dist-info/*
+        /home/me/software/LDEO_IX_Octave/.venv/lib/python3.12/site-packages/ldeo_ix_octave-0.1.0.dist-info/*
         /home/me/software/LDEO_IX_Octave/.venv/lib/python3.12/site-packages/ldeo_ix_octave/*
     Proceed (Y/n)?
     ```
 
-    Answer `y`. It ends with `Successfully uninstalled ldeo-ix-octave-0.1.0.dev0`. Check:
+    Answer `y`. It ends with `Successfully uninstalled ldeo-ix-octave-0.1.0`. Check:
 
     ```bash
     ldeo-ix version
