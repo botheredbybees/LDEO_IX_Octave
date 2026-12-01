@@ -1,0 +1,18 @@
+--- a/geomag/.hgignore
++++ /dev/null
+@@ -1,15 +0,0 @@
+-(^|/)CVS($|/)
+-(^|/)\.hg($|/)
+-(^|/)\.DS_Store$
+-\.pyc$
+-\.o$
+-\.so$
+-\.raw$
+-\.log$
+-\.old$
+-\.orig$
+-\.bak$
+-~$
+-#
+-build/
+-

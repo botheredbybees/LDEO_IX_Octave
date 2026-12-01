@@ -1,0 +1,13 @@
+--- a/magdev.m
++++ b/magdev.m
+@@ -43,6 +43,10 @@
+ % read the coefficients
+ %
+ fname = 'IGRF13coeffs.xlsx';
++if exist('OCTAVE_VERSION','builtin') ~= 0	% Octave's xlsread (io package) only looks in the current directory
++  fname_found = file_in_loadpath(fname);
++  if ~isempty(fname_found), fname = fname_found; end
++end
+ gh = xlsread(fname);
+ 
+ 
