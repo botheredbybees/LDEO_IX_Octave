@@ -16,7 +16,7 @@ Process LADCP casts with the LDEO_IX software, without a MATLAB licence.
 
 ## Licence position
 
-The packaging (the `src/` package, `Dockerfile`, `stubs/`, the scripts and the documentation) is MIT-licensed; see [LICENSE](LICENSE). `ldeo_ix/` is **third-party code, and the MIT licence does not cover it.** Its upstream distribution has no licence file and no explicit redistribution grant, only a statement that the software is provided at no cost and without guarantees. [NOTICE.md](NOTICE.md) has the exact wording, the authors and the one exception inside the packaged code (`webapp/sadcp_convert.py`). Read it before you redistribute the image or this repository.
+The packaging (the `src/` package, `Dockerfile`, `stubs/`, the scripts and the documentation) is MIT-licensed; see [LICENSE](LICENSE). `ldeo_ix/` is **third-party code, and the MIT licence does not cover it.** Its upstream distribution has no licence file and no explicit redistribution grant, only a statement that the software is provided at no cost and without guarantees. [NOTICE.md](NOTICE.md) has the exact wording, the authors and the one exception inside the packaged code (`webapp/sadcp_convert.py`). Read it before you redistribute the image or this repository. `patches/<series>/files` and `patches/<series>/diffs` hold modified copies of LDEO_IX files and carry the same status as `ldeo_ix/` (see [patches/README.md](patches/README.md)).
 
 ## Install
 
