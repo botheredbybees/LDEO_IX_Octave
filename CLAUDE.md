@@ -151,7 +151,7 @@ acknowledged. Implications for future work:
   numpy ABI than the numpy 2.2.6 that `scipy==1.14.*` pulls in) — this
   reflects the real pinned `requirements.txt` as installed anywhere,
   Docker included, not something specific to this venv.
-- Test suites: `tests/` (the `ldeo-ix` package, 331 tests pass in the default run; two more are marked `docker` and `network` and are
+- Test suites: `tests/` (the `ldeo-ix` package, 389 tests pass in the default run; two more are marked `docker` and `network` and are
   deselected), `webapp/tests/` (128) and
   `magdec/test_magdec.py` (6), all run from `.venv312`. The end-to-end check
   that matters most is the Docker test on the public example
