@@ -8,6 +8,9 @@ from pathlib import Path
 
 from ldeo_ix_octave import jobspec, provenance
 
+# Files a run leaves in results/<cast>; removed before the next run so a record never describes an earlier one.
+STALE = ("provenance.json", "run-info.json", "set_cast_params.m", "run.log")
+
 
 @dataclass(frozen=True)
 class CastResult:
@@ -18,25 +21,57 @@ class CastResult:
     results: Path
 
 
+def _now():
+    return dt.datetime.now(dt.timezone.utc)
+
+
 def run_cast(cruise, cast, docker, tag, from_step=1, out=print) -> CastResult:
     results = Path(cruise.root) / "results" / cast.name
-    results.mkdir(parents=True, exist_ok=True)
-    (results / "provenance.json").unlink(missing_ok=True)   # a record from an earlier run must not pass for this one
-    (results / "job.json").write_text(json.dumps(jobspec.job_for(cruise, cast, from_step), indent=2) + "\n", encoding="utf-8")
-    started = dt.datetime.now(dt.timezone.utc)
-    error = None
+    started = _now()
+    code, error, interrupt = 1, None, None
+    image = {"tag": tag, "id": ""}
+    before = None
+    resumed = provenance._UNSET
     try:
-        code = docker.run_cast(tag, cruise.root, results)
+        results.mkdir(parents=True, exist_ok=True)
+        if from_step > 1:                                    # read the earlier record before it is removed
+            resumed = provenance.resumed_summary(provenance.read_record(results))
+        for name in STALE:
+            (results / name).unlink(missing_ok=True)
+        (results / "job.json").write_text(json.dumps(jobspec.job_for(cruise, cast, from_step), indent=2) + "\n", encoding="utf-8")
+        image["id"] = docker.image_id(tag)
+        if not image["id"]:
+            error = f"image {tag} has no id (is Docker running and the image built?)"
+            out(f"error: cast {cast.station} ({cast.name}) not run: {error}")
+        else:
+            before = provenance.hash_inputs(cruise, cast)
+            started = _now()
+            code = docker.run_cast(image["id"], cruise.root, results)   # by id: the record names the image that really ran
     except Exception as exc:                                 # one cast's failure must not abort the batch
         code, error = 1, f"{type(exc).__name__}: {exc}"
         out(f"error: cast {cast.station} ({cast.name}) could not be run: {error}")
-    ended = dt.datetime.now(dt.timezone.utc)
-    image = {"tag": tag, "id": docker.image_id(tag)}
-    record = provenance.build_record(cruise, cast, results, started, ended, code, image, from_step)
-    if error:
-        record["error"] = error
-    provenance.write_record(results, record)
-    return CastResult(cast.name, cast.station, code, record["seconds"], results)
+    except BaseException as exc:                             # Ctrl-C: record it, then let it stop the batch
+        code, error, interrupt = 130, "interrupted", exc
+    ended = _now()
+    after = None
+    if before is not None:
+        try:
+            after = provenance.hash_inputs(cruise, cast)
+        except Exception:
+            after = None
+    seconds = 0
+    try:
+        record = provenance.build_record(cruise, cast, results, started, ended, code, image, from_step,
+                                         inputs_before=before, inputs_after=after, resumed_from=resumed, error=error)
+        seconds = record["seconds"]
+        provenance.write_record(results, record)
+    except Exception as exc:
+        if interrupt is None:
+            out(f"error: cast {cast.station} ({cast.name}): could not write provenance.json: {exc}")
+            code = code or 1
+    if interrupt is not None:
+        raise interrupt
+    return CastResult(cast.name, cast.station, code, seconds, results)
 
 
 def run_cruise(cruise, docker, tag, stations=None, from_step=1, out=print):

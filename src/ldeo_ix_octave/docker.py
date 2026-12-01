@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import secrets
 import shutil
 import subprocess
 from pathlib import Path
@@ -14,8 +15,11 @@ MOUNT_ENV = ("LDEO_LADCP_DIR", "LDEO_CTD_DIR", "LDEO_SADCP_DIR", "LDEO_NAV_DIR",
 QUERY_TIMEOUT = 30   # seconds for a docker query; a stopped daemon can otherwise block the command for minutes
 
 
-def _mount_source(path) -> str:
-    """An absolute path that is safe inside a -v value (docker rejects relative sources; a colon or comma would split the value)."""
+def check_mount_path(path) -> str:
+    """The absolute form of a path that is safe inside a -v value, or ConfigError.
+
+    Docker rejects relative sources, and a colon or comma would split the value. Public so the CLI can check a
+    cruise's folders up front instead of at argv build time."""
     text = os.path.abspath(os.fspath(path))
     if ":" in text or "," in text:
         raise ConfigError([f"the folder {text} has a colon or a comma in its path, which Docker cannot mount safely; "
@@ -23,22 +27,25 @@ def _mount_source(path) -> str:
     return text
 
 
-def _common(exe, root, data, uid, gid):
-    root_src, data_src = _mount_source(root), _mount_source(data)
-    argv = [exe, "run", "--rm", "--user", f"{uid}:{gid}", "-e", "HOME=/tmp",
+def _common(exe, root, data, uid, gid, name=None):
+    root_src, data_src = check_mount_path(root), check_mount_path(data)
+    # --init: the process Docker starts is a small init that forwards signals and reaps children, so a stop request reaches Octave
+    argv = [exe, "run", "--rm", "--init"] + (["--name", name] if name else []) + [
+            "--user", f"{uid}:{gid}", "-e", "HOME=/tmp",
             "-v", f"{root_src}:/cruise:ro", "-v", f"{data_src}:/data"]
     for var in MOUNT_ENV:
         argv += ["-e", f"{var}=/cruise"]
     return argv
 
 
-def run_argv(exe, tag, root, results, uid, gid) -> list:
-    return _common(exe, root, results, uid, gid) + [tag, "ldeo-ix-run", "/data/job.json"]
+def run_argv(exe, tag, root, results, uid, gid, name=None) -> list:
+    return _common(exe, root, results, uid, gid, name) + [tag, "ldeo-ix-run", "/data/job.json"]
 
 
-def form_argv(exe, tag, root, work, port, uid, gid) -> list:
-    argv = _common(exe, root, work, uid, gid)
-    return argv[:3] + ["-p", f"127.0.0.1:{port}:8080"] + argv[3:] + [tag]
+def form_argv(exe, tag, root, work, port, uid, gid, name=None) -> list:
+    argv = _common(exe, root, work, uid, gid, name)
+    at = argv.index("--user")
+    return argv[:at] + ["-p", f"127.0.0.1:{port}:8080"] + argv[at:] + [tag]
 
 
 class Docker:
@@ -82,7 +89,19 @@ class Docker:
         return labels if isinstance(labels, dict) else {}
 
     def run_cast(self, tag, root, results) -> int:
-        return self.call(run_argv(self.exe, tag, root, results, os.getuid(), os.getgid()))
+        name = f"ldeo-ix-{Path(results).name}-{secrets.token_hex(4)}"
+        try:
+            return self.call(run_argv(self.exe, tag, root, results, os.getuid(), os.getgid(), name))
+        except BaseException:
+            # Ctrl-C (or any other abort) kills the docker client, not the container; --rm then removes it once it stops
+            self._kill(name)
+            raise
+
+    def _kill(self, name):
+        try:
+            subprocess.run([self.exe, "kill", name], capture_output=True, text=True, timeout=20)
+        except (OSError, subprocess.SubprocessError, ValueError):
+            pass
 
     def call(self, argv) -> int:
         return subprocess.call(argv)   # no timeout: a cast legitimately runs for a long time; image_run enforces its own limit

@@ -88,3 +88,53 @@ def test_run_cast_uses_the_calling_user(monkeypatch, tmp_path):
     monkeypatch.setattr(d, "call", lambda argv: got.append(argv) or 0)
     assert d.run_cast("img", tmp_path, tmp_path / "results" / "c4") == 0
     assert got[0][got[0].index("--user") + 1] == f"{os.getuid()}:{os.getgid()}"
+
+
+def test_the_container_has_an_init_and_a_name_so_it_can_be_stopped():
+    argv = docker.run_argv("docker", "img", Path("/d/c"), Path("/d/c/r"), 1, 1, name="ldeo-ix-c4-ab12cd34")
+    assert "--init" in argv and argv[argv.index("--name") + 1] == "ldeo-ix-c4-ab12cd34"
+    assert "--name" not in docker.run_argv("docker", "img", Path("/d/c"), Path("/d/c/r"), 1, 1)
+    assert "--init" in docker.run_argv("docker", "img", Path("/d/c"), Path("/d/c/r"), 1, 1)
+    form = docker.form_argv("docker", "img", Path("/d/c"), Path("/d/c/w"), 8080, 1, 1, name="n")
+    assert "--init" in form and form[form.index("--name") + 1] == "n" and form[-1] == "img"
+
+
+def test_run_cast_names_the_container_and_kills_it_on_ctrl_c(monkeypatch, tmp_path):
+    ran, killed = [], []
+
+    def fake_call(argv):
+        ran.append(argv)
+        raise KeyboardInterrupt
+
+    def fake_run(argv, **kw):
+        killed.append((argv, kw))
+        return subprocess.CompletedProcess(argv, 0, "", "")
+    monkeypatch.setattr(docker.subprocess, "call", fake_call)
+    monkeypatch.setattr(docker.subprocess, "run", fake_run)
+    with pytest.raises(KeyboardInterrupt):
+        docker.Docker().run_cast("img", tmp_path, tmp_path / "results" / "c4")
+    name = ran[0][ran[0].index("--name") + 1]
+    assert name.startswith("ldeo-ix-c4-") and len(name) == len("ldeo-ix-c4-") + 8
+    assert len(killed) == 1 and killed[0][0] == ["docker", "kill", name] and killed[0][1]["timeout"] == 20
+
+
+def test_a_failing_kill_does_not_hide_the_interrupt(monkeypatch, tmp_path):
+    monkeypatch.setattr(docker.subprocess, "call", _raise(KeyboardInterrupt()))
+    monkeypatch.setattr(docker.subprocess, "run", _raise(subprocess.TimeoutExpired("docker", 20)))
+    with pytest.raises(KeyboardInterrupt):
+        docker.Docker().run_cast("img", tmp_path, tmp_path / "results" / "c4")
+
+
+def test_a_normal_run_does_not_kill(monkeypatch, tmp_path):
+    killed = []
+    monkeypatch.setattr(docker.subprocess, "call", lambda argv: 3)
+    monkeypatch.setattr(docker.subprocess, "run", lambda *a, **k: killed.append(a))
+    assert docker.Docker().run_cast("img", tmp_path, tmp_path / "results" / "c4") == 3 and killed == []
+
+
+def test_check_mount_path_is_public_and_returns_the_absolute_path(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    assert docker.check_mount_path("x/y") == f"{tmp_path}/x/y"
+    for bad in ("/a:b", "/a,b"):
+        with pytest.raises(ConfigError):
+            docker.check_mount_path(bad)

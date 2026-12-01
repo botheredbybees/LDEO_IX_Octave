@@ -69,25 +69,175 @@ def test_an_exception_from_docker_is_a_failed_cast_not_an_aborted_batch(tmp_path
     assert rec["exit_code"] == 1 and "docker went away" in rec["error"]
 
 
-def test_a_stale_provenance_does_not_survive_a_crashed_run(tmp_path):
+def test_a_stale_provenance_does_not_survive_a_run_that_is_refused(tmp_path):
     cruise = two_cast_cruise(tmp_path)
     folder = cruise.root / "results" / "c4"
     folder.mkdir(parents=True)
     (folder / "provenance.json").write_text(json.dumps({"exit_code": 0, "stale": True}))
 
+    class NoId(FakeDocker):
+        def image_id(self, tag):
+            return ""
+
+    fake = NoId()
+    result = runner.run_cast(cruise, cruise.casts[0], fake, "img", out=lambda *_: None)
+    assert fake.runs == [] and result.exit_code == 1                       # no container was started
+    rec = json.loads((folder / "provenance.json").read_text())
+    assert "stale" not in rec and rec["error"] == "image img has no id (is Docker running and the image built?)"
+
+
+def test_an_image_id_lookup_that_raises_is_a_failed_cast_and_no_container_starts(tmp_path):
+    cruise = two_cast_cruise(tmp_path)
+
     class Boom(FakeDocker):
         def image_id(self, tag):
             raise RuntimeError("no id")
 
+    fake = Boom()
+    code, results = runner.run_cruise(cruise, fake, "img", out=lambda *_: None)
+    assert code == 1 and fake.runs == [] and [r.exit_code for r in results] == [1, 1]
+
+
+def test_the_container_is_started_by_the_id_that_is_recorded(tmp_path):
+    cruise = two_cast_cruise(tmp_path)
+    seen = []
+
+    class Spy(FakeDocker):
         def run_cast(self, tag, root, results):
-            assert not (Path(results) / "provenance.json").exists()   # gone before the container starts
+            seen.append(tag)
+            return super().run_cast(tag, root, results)
+
+    runner.run_cast(cruise, cruise.casts[0], Spy(), "img:ix15", out=lambda *_: None)
+    assert seen == ["sha256:feedface"]
+    rec = json.loads((cruise.root / "results" / "c4" / "provenance.json").read_text())
+    assert rec["image"] == {"tag": "img:ix15", "id": "sha256:feedface"}
+
+
+def test_stale_run_files_do_not_describe_a_run_that_wrote_nothing(tmp_path):
+    cruise = two_cast_cruise(tmp_path)
+    folder = cruise.root / "results" / "c4"
+    folder.mkdir(parents=True)
+    (folder / "run-info.json").write_text(json.dumps({"octave": "old octave", "upstream_ref": "oldref", "patches": ["old"]}))
+    (folder / "set_cast_params.m").write_text("p.old = 1;\n")
+    (folder / "run.log").write_text("old log")
+
+    class Silent(FakeDocker):
+        def run_cast(self, tag, root, results):
+            self.runs.append(Path(results).name)
+            return 2
+
+    result = runner.run_cast(cruise, cruise.casts[0], Silent(), "img", out=lambda *_: None)
+    rec = json.loads((folder / "provenance.json").read_text())
+    assert result.exit_code == 2 and rec["exit_code"] == 2
+    assert rec["upstream"]["ref"] == "" and rec["octave"] == "" and rec["patches"] == [] and "set_cast_params" not in rec
+    assert not (folder / "run.log").exists()
+
+
+def _record(cruise, name="c4"):
+    return json.loads((cruise.root / "results" / name / "provenance.json").read_text())
+
+
+def test_a_first_run_has_no_resumed_from(tmp_path):
+    cruise = two_cast_cruise(tmp_path)
+    runner.run_cast(cruise, cruise.casts[0], FakeDocker(), "img", out=lambda *_: None)
+    assert "resumed_from" not in _record(cruise)
+
+
+def test_a_resume_carries_the_previous_record(tmp_path):
+    cruise = two_cast_cruise(tmp_path)
+    fake = FakeDocker()
+    runner.run_cast(cruise, cruise.casts[0], fake, "img", out=lambda *_: None)
+    first = _record(cruise)
+    runner.run_cast(cruise, cruise.casts[0], fake, "img", from_step=7, out=lambda *_: None)
+    rec = _record(cruise)
+    old = rec["resumed_from"]
+    assert rec["from_step"] == 7 and old["from_step"] == 1 and old["exit_code"] == 0 and old["resume_depth"] == 0
+    assert old["image"] == first["image"] and old["upstream"] == first["upstream"] and old["octave"] == first["octave"]
+    assert old["started"] == first["started"] and old["ended"] == first["ended"] and old["inputs"] == first["inputs"]
+    assert old["set_cast_params_sha256"] == first["set_cast_params"]["sha256"]
+    assert set(old) == {"image", "upstream", "octave", "set_cast_params_sha256", "started", "ended", "exit_code",
+                        "from_step", "inputs", "resume_depth"}
+
+
+def test_a_resume_with_no_previous_record_says_so(tmp_path):
+    cruise = two_cast_cruise(tmp_path)
+    runner.run_cast(cruise, cruise.casts[0], FakeDocker(), "img", from_step=7, out=lambda *_: None)
+    assert _record(cruise)["resumed_from"] is None
+
+
+def test_a_resume_with_an_unreadable_previous_record_says_so(tmp_path):
+    cruise = two_cast_cruise(tmp_path)
+    folder = cruise.root / "results" / "c4"
+    folder.mkdir(parents=True)
+    (folder / "provenance.json").write_text("{not json")
+    runner.run_cast(cruise, cruise.casts[0], FakeDocker(), "img", from_step=7, out=lambda *_: None)
+    assert _record(cruise)["resumed_from"] is None
+
+
+def test_a_resume_of_a_resume_keeps_only_the_last_one_and_counts_the_chain(tmp_path):
+    cruise = two_cast_cruise(tmp_path)
+    fake = FakeDocker()
+    for step in (1, 7, 9):
+        runner.run_cast(cruise, cruise.casts[0], fake, "img", from_step=step, out=lambda *_: None)
+    rec = _record(cruise)
+    assert rec["from_step"] == 9 and rec["resumed_from"]["from_step"] == 7 and rec["resumed_from"]["resume_depth"] == 1
+    assert "resumed_from" not in rec["resumed_from"]
+    runner.run_cast(cruise, cruise.casts[0], fake, "img", from_step=10, out=lambda *_: None)
+    assert _record(cruise)["resumed_from"]["resume_depth"] == 2
+
+
+def test_an_oserror_before_the_run_is_one_failed_cast_not_an_aborted_batch(tmp_path):
+    cruise = two_cast_cruise(tmp_path)
+    (cruise.root / "results").mkdir(parents=True)
+    (cruise.root / "results" / "c4").write_text("a file where the folder should be")
+    lines = []
+    fake = FakeDocker()
+    code, results = runner.run_cruise(cruise, fake, "img", out=lines.append)
+    assert code == 1 and [r.exit_code for r in results] == [1, 0] and fake.runs == ["c5"]
+    assert any("could not be run" in line for line in lines)
+
+
+def test_inputs_are_hashed_before_the_run_and_a_change_during_it_is_recorded(tmp_path):
+    cruise = two_cast_cruise(tmp_path)
+    (cruise.root / "ladcp").mkdir(parents=True)
+    down = cruise.root / "ladcp" / "d.000"
+    down.write_bytes(b"before")
+
+    class Rewriter(FakeDocker):
+        def run_cast(self, tag, root, results):
+            down.write_bytes(b"after")
+            (Path(root) / "ladcp" / "u.000").write_bytes(b"appeared")   # a file that appears counts as changed
+            return super().run_cast(tag, root, results)
+
+    runner.run_cast(cruise, cruise.casts[0], Rewriter(), "img", out=lambda *_: None)
+    rec = _record(cruise)
+    import hashlib
+    assert rec["inputs"]["ladcp/d.000"] == hashlib.sha256(b"before").hexdigest() and rec["inputs"]["ladcp/u.000"] is None
+    assert rec["inputs_changed_during_run"] == ["ladcp/d.000", "ladcp/u.000"]
+
+
+def test_no_change_gives_an_empty_list(tmp_path):
+    cruise = two_cast_cruise(tmp_path)
+    runner.run_cast(cruise, cruise.casts[0], FakeDocker(), "img", out=lambda *_: None)
+    assert _record(cruise)["inputs_changed_during_run"] == []
+
+
+def test_ctrl_c_writes_an_interrupted_record_and_stops_the_batch(tmp_path):
+    cruise = two_cast_cruise(tmp_path)
+
+    class Stopped(FakeDocker):
+        def run_cast(self, tag, root, results):
+            self.runs.append(Path(results).name)
             raise KeyboardInterrupt
 
+    fake = Stopped()
     try:
-        runner.run_cast(cruise, cruise.casts[0], Boom(), "img")
+        runner.run_cruise(cruise, fake, "img", out=lambda *_: None)
+        raise AssertionError("KeyboardInterrupt was swallowed")
     except KeyboardInterrupt:
         pass
-    assert not (folder / "provenance.json").exists()
+    rec = _record(cruise)
+    assert rec["exit_code"] == 130 and rec["error"] == "interrupted" and fake.runs == ["c4"]
 
 
 def test_exit_code_and_seconds_are_recorded(tmp_path):
