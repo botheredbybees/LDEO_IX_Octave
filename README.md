@@ -172,7 +172,7 @@ A bug in the tool itself (an unexpected exception) prints a Python traceback and
 ## Documents
 
 - [docs/quickstart.md](docs/quickstart.md): the example in full, every `cruise.yaml` key, every check message, the results.
-- [docs/vessel-data-preparation.md](docs/vessel-data-preparation.md): what each input file must look like, and moving from the old `scripts/process_cast.sh`.
+- [docs/vessel-data-preparation.md](docs/vessel-data-preparation.md): what each input file must look like, and moving from the old `scripts/process_cast.sh` (removed in 0.1.0).
 - [docs/adapters.md](docs/adapters.md): getting your own ship's data into that shape, with two worked examples.
 - [docs/products.md](docs/products.md): what each output file is and how to judge a cast.
 - `docs/sops/`: step-by-step procedures, one per task (install, prepare your data, process a cast, check the results, update the image and so on).
@@ -202,8 +202,9 @@ The rest of this page is the way the image was used before `ldeo-ix` existed. It
 - `webapp/` is the web intake form (FastAPI + vanilla JS) that generates
   `set_cast_params.m`; see `docs/superpowers/specs/2026-07-15-cruise-cast-intake-form-design.md`
   for its design.
-- `scripts/process_cast.sh` is the older one-cast driver. `ldeo-ix run`
-  replaces it; see [docs/vessel-data-preparation.md](docs/vessel-data-preparation.md).
+- `scripts/process_cast.sh`, the older one-cast driver, was replaced by `ldeo-ix run`
+  in 0.1.0 and removed (a copy is in git history). The key-by-key migration table is in
+  [docs/vessel-data-preparation.md](docs/vessel-data-preparation.md#upgrading-from-process_castsh).
 - `Dockerfile` builds the image from `docker.io/gnuoctave/octave:9.2.0`.
 
 ## Build

@@ -124,7 +124,9 @@ ldeo-ix run -c my_cruise/cruise.yaml
 
 ## Upgrading from `process_cast.sh`
 
-`scripts/process_cast.sh` is the older driver. It processes one cast from a `cast-config.json`, needs `jq` and `curl`, and starts a web server inside a container to do it. It does not pass the `extra` settings (`zbottom`, `ctdmaxlag`) at all. `ldeo-ix run` replaces it and gave the same profile as the script on the one cast it was compared with (a Nuyina 202324050 cast, the `.lad` file identical, compared on 2026-12-01 with the same image and without `zbottom`, which the script cannot pass). The script is still in the repository.
+`scripts/process_cast.sh` was the older driver; it was removed in 0.1.0. A copy is in git history: `git log --diff-filter=D --format=%h -- scripts/process_cast.sh` prints the commit that removed it, and `git show <that commit>^:scripts/process_cast.sh` prints the script. The table below is for moving a `cast-config.json` to a `cruise.yaml`.
+
+The script processed one cast from a `cast-config.json`, needed `jq` and `curl`, and started a web server inside a container to do it. It did not pass the `extra` settings (`zbottom`, `ctdmaxlag`) at all. `ldeo-ix run` replaces it and gave the same profile as the script on the one cast it was compared with (a Nuyina 202324050 cast, the `.lad` file identical, compared on 2026-12-01 with the same image and without `zbottom`, which the script cannot pass).
 
 | Old `cast-config.json` key | New `cruise.yaml` key |
 |---|---|

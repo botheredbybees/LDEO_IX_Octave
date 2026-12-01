@@ -99,5 +99,5 @@ If your CTD data is in another binary or proprietary format, an adapter like thi
 ## Related
 
 - `docs/quickstart.md`: the example in full and every `cruise.yaml` key.
-- `docs/vessel-data-preparation.md`: the input contract in detail, and how to move from the old `process_cast.sh` driver.
+- `docs/vessel-data-preparation.md`: the input contract in detail, and how to move from the old `process_cast.sh` driver (removed in 0.1.0; the migration table is there).
 - `docs/products.md`: what comes out.

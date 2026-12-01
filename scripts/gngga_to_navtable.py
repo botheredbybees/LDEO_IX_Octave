@@ -7,8 +7,8 @@ assumption) require: elapsed_seconds lat_decimal_degrees lon_decimal_degrees,
 one row per fix, no header.
 
 elapsed_seconds is relative to --cast-start, which must be set to the exact
-same value used for the cast's time_start field in the cast-config.json /
-set_cast_params.m -- loadctd.m and loadnav.m both convert their own
+same value used for the cast's time.start field in cruise.yaml (or
+time_start in set_cast_params.m) -- loadctd.m and loadnav.m both convert their own
 elapsed-seconds columns to an absolute Julian date via `p.time_start`, so a
 mismatch here would put the CTD and nav time series on different absolute
 clocks.
@@ -79,7 +79,7 @@ def main(argv=None) -> int:
         required=True,
         type=_parse_cast_start,
         help="cast start time, ISO-8601 (e.g. 2024-06-17T03:43:15Z) -- must match this "
-             "cast's time_start in cast-config.json exactly",
+             "cast's time.start in cruise.yaml exactly",
     )
     parser.add_argument(
         "--window-hours",

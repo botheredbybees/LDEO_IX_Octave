@@ -33,8 +33,8 @@ other project.
 - Actively used and extended well beyond the original Octave-compatibility
   patch set: a FastAPI web intake form (`webapp/`), a `magdec` CLI
   replacement (`magdec/`, no longer used since IX_15; see `CHANGES.md`), the
-  `ldeo-ix` command (`src/ldeo_ix_octave/`), the older `scripts/process_cast.sh`
-  driver (superseded by `ldeo-ix run`, still in the repository), and real fixes
+  `ldeo-ix` command (`src/ldeo_ix_octave/`; it replaced the old
+  `scripts/process_cast.sh` driver, removed in 0.1.0), and real fixes
   from processing actual Nuyina LADCP casts (see `HANDOVER.md` for the most
   recent real-cast fix history). The packaged upstream is IX_15 (commit
   `ecfda32`), set in `image.yaml`.
