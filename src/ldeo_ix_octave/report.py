@@ -5,6 +5,8 @@ import json
 import re
 from pathlib import Path
 
+from ldeo_ix_octave import provenance
+
 UNREADABLE = "unreadable record"
 
 
@@ -44,7 +46,21 @@ def _load(path: Path):
 def _row(cast, status, record=None, warnings="") -> dict:
     record = record or {}
     return {"cast": cast.name, "station": cast.station, "status": status, "finished": _text(record, "ended"), "warnings": warnings,
-            "image": _text(record, "image", "id").replace("sha256:", "")[:12], "upstream": _text(record, "upstream", "ref")[:7]}
+            "image": _text(record, "image", "id").replace("sha256:", "")[:12], "upstream": _upstream(record)}
+
+
+def _upstream(record) -> str:
+    """The first 7 characters of the upstream commit, with "modified" after it when the image's ldeo_ix/ was not upstream plus the series."""
+    ref = _text(record, "upstream", "ref")[:7]
+    upstream = record.get("upstream")
+    modified = isinstance(upstream, dict) and upstream.get("tree_matches_series") is False
+    return f"{ref} modified".strip() if modified else ref
+
+
+def _stale(cruise_cast, record) -> bool:
+    """True when the record lists other input files than the cruise file now gives this cast (the file was edited after the run)."""
+    inputs = record.get("inputs")
+    return isinstance(inputs, dict) and set(inputs) != set(provenance.input_paths(cruise_cast))
 
 
 def collect(cruise) -> list:
@@ -64,19 +80,23 @@ def collect(cruise) -> list:
             rows.append(_row(cast, UNREADABLE))
             continue
         code = record["exit_code"]
+        if _stale(cast, record):
+            rows.append(_row(cast, "stale (cruise.yaml changed)", record))
+            continue
         try:
             has_output = (results / "V7" / f"{cast.name}.mat").is_file()
         except OSError:
             has_output = False
         if code == 0:
-            status = "ok" if has_output else "FAILED (no output)"
+            status = "FAILED (no output)" if not has_output else "ok (inputs changed)" if record.get("inputs_changed_during_run") else "ok"
         elif record.get("error") == "interrupted":
             status = "interrupted"
         elif record.get("container_started") is False:
             status = "FAILED (not started)"
         else:
             status = f"FAILED (exit {code})"
-        rows.append(_row(cast, status, record, _warnings(results, cast.name)))
+        # a failed run's log may be left from an earlier run, so only a run that finished is counted
+        rows.append(_row(cast, status, record, _warnings(results, cast.name) if code == 0 else ""))
     return rows
 
 

@@ -92,3 +92,56 @@ def test_only_ldeo_ix_own_warning_lines_are_counted(tmp_path):
                    "Warning: no leading space\n", encoding="utf-8")
     # the banner is two lines, plus the mixed-case Warning: lines and the ** WARNING line; lower-case warning: and SHOW WARNINGS are not counted
     assert report._warnings(tmp_path, "c") == 5
+
+
+def _good_run(tmp_path, **record_over):
+    """A completed cast whose record is then changed by record_over (None removes a key)."""
+    cruise = _cruise(tmp_path)
+    runner.run_cruise(cruise, FakeDocker(), "img", out=lambda *_: None)
+    path = tmp_path / "data" / "results" / "c4" / "provenance.json"
+    record = json.loads(path.read_text())
+    for key, value in record_over.items():
+        if value is None:
+            record.pop(key, None)
+        else:
+            record[key] = value
+    path.write_text(json.dumps(record))
+    return cruise
+
+
+def test_a_cast_that_ran_on_modified_ldeo_ix_says_so_in_the_upstream_column(tmp_path):
+    cruise = _good_run(tmp_path, upstream={"repo": "r", "ref": "ecfda32aabbcc", "tree_sha256": "ab" * 32, "tree_matches_series": False})
+    row = report.collect(cruise)[0]
+    assert row["upstream"] == "ecfda32 modified"
+    assert report.render([row]).splitlines()[1].rstrip().endswith("ecfda32 modified")
+    for matches in (True, None):
+        cruise = _good_run(tmp_path, upstream={"repo": "r", "ref": "ecfda32aabbcc", "tree_matches_series": matches})
+        assert report.collect(cruise)[0]["upstream"] == "ecfda32"
+
+
+def test_an_input_that_changed_during_the_run_is_shown_in_the_status(tmp_path):
+    assert report.collect(_good_run(tmp_path))[0]["status"] == "ok"
+    cruise = _good_run(tmp_path, inputs_changed_during_run=["nav/4.tab"])
+    assert report.collect(cruise)[0]["status"] == "ok (inputs changed)"
+    assert report.collect(_good_run(tmp_path, inputs_changed_during_run=[]))[0]["status"] == "ok"
+
+
+def test_a_record_whose_input_list_differs_from_the_cruise_file_is_stale(tmp_path):
+    cruise = _good_run(tmp_path)
+    assert report.collect(cruise)[0]["status"] == "ok"
+    other = copy.deepcopy(DOC)
+    other["casts"][0]["ladcp"] = {"down": "ladcp/d.000"}              # the up-looker was dropped from the cruise file
+    row = report.collect(parse_cruise(other, tmp_path))[0]
+    assert row["status"] == "stale (cruise.yaml changed)"
+    # the same set of paths, whatever the hashes, is not stale; neither is a record with no input list at all
+    assert report.collect(_good_run(tmp_path, inputs={p: None for p in json.loads(
+        (tmp_path / "data/results/c4/provenance.json").read_text())["inputs"]}))[0]["status"] == "ok"
+    assert report.collect(_good_run(tmp_path, inputs=None))[0]["status"] == "ok"
+
+
+def test_the_warnings_column_is_blank_for_a_failed_cast_even_when_an_older_log_is_there(tmp_path):
+    cruise = _good_run(tmp_path)
+    assert report.collect(cruise)[0]["warnings"] == 1
+    cruise = _good_run(tmp_path, exit_code=1)                         # a later run failed; V7/c4.log is from the earlier good run
+    row = report.collect(cruise)[0]
+    assert row["status"] == "FAILED (exit 1)" and row["warnings"] == ""

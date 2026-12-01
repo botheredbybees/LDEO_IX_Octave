@@ -107,7 +107,7 @@ Time: your attention for a few minutes per cast to add its entry (see [prepare-y
    004   4    ok               2026-12-01T02:50:10Z  4         d4ef88a3d74f  ecfda32
    ```
 
-   `status` is `ok`, `not run`, `FAILED (exit N)`, `FAILED (not started)`, `FAILED (no output)`, `interrupted`, or `unreadable record`. `image` and `upstream` say which image and which LDEO_IX version processed the cast. Compare the `warnings` column across casts: a cast far from the others deserves a look.
+   `status` is `ok`, `not run`, `FAILED (exit N)`, `FAILED (not started)`, `FAILED (no output)`, `interrupted`, `unreadable record`, `ok (inputs changed)` (an input file changed during the run: run the cast again) or `stale (cruise.yaml changed)` (the cast's input files in `cruise.yaml` are not the ones in its record: run the cast again). The `warnings` column is blank for a cast that did not finish. `image` and `upstream` say which image and which LDEO_IX version processed the cast. Compare the `warnings` column across casts: a cast far from the others deserves a look.
 
 7. For each failed cast, find the cause. Open its log and read the last lines (`results/<name>/run.log`; [process-a-cast.md](process-a-cast.md) lists what the messages mean).
 
