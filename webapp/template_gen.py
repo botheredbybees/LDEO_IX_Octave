@@ -65,8 +65,10 @@ def _render_cast_body(cast: CastEntry) -> list:
         value = cast.extra_params[name]
         if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*", name):
             raise ValueError(f"extra setting name {name!r} is not a plain identifier")
-        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or (isinstance(value, float) and not math.isfinite(value)):
             raise ValueError(f"extra setting {name} must be a finite number, not {value!r}")
+        if isinstance(value, int) and abs(value) > 10**15:
+            raise ValueError(f"extra setting {name} is too large: {value!r}")
         add(f"p.{name}", value)
 
     add("f.checkpoints", _quote(cast.checkpoints_file))
