@@ -1,49 +1,225 @@
 # ldeo-ix-octave
 
-A Docker image that runs **LDEO_IX**, the LDEO/Columbia GO-SHIP LADCP
-(Lowered Acoustic Doppler Current Profiler) processing software, under
-[GNU Octave](https://octave.org/) instead of MATLAB — so you can process
-LADCP casts without a MATLAB license.
+Process LADCP casts with the LDEO_IX software, without a MATLAB licence.
 
-LDEO_IX is the reference implementation used across much of the GO-SHIP
-community for turning raw Teledyne RDI Workhorse ADCP data, plus CTD/nav/
-SADCP/bottom-track inputs, into full-water-column current profiles
-(`process_cast.m`'s 17-step pipeline). This image runs that pipeline
-unmodified except for the small compatibility patches in `CHANGES.md` and a
-set of headless plotting stubs (there's no display in a container).
+**LADCP** is a Lowered Acoustic Doppler Current Profiler: an instrument (or two, one looking down and one up) lowered on the CTD frame, which records the water's velocity relative to the instrument all the way down and back. **LDEO_IX** is the processing software the GO-SHIP community uses to turn those raw files, together with the CTD, the ship's navigation and (optionally) the ship's own ADCP, into one profile of the ocean's east and north velocity (u and v) against depth. It is written for MATLAB. This package runs it under [GNU Octave](https://octave.org/) in a Docker container, and adds one command, `ldeo-ix`, that takes a single configuration file (`cruise.yaml`), checks it, processes every cast in it, and leaves a record of exactly which code and inputs made each profile.
 
-See `NOTICE.md` for provenance and license status of the upstream code —
-**read it before redistributing this image further.**
+## What it is, and what it is not
 
-## What's in here
+**It is** the LDEO_IX 17-step `process_cast` pipeline (upstream release IX_15, commit `ecfda32`) plus the small patches in [CHANGES.md](CHANGES.md) that make it run under Octave, a set of empty plotting functions so it runs without a display, and the `ldeo-ix` command. Everything runs in Docker; the host needs Python and the `docker` command only.
 
-- `ldeo_ix/` — LDEO_IX source, patched to run under Octave 9.2 (see
-  `CHANGES.md` for every change).
-- `stubs/` — no-op replacements for plotting functions (`figure`, `plot`,
-  `subplot`, ...) and two genuinely missing/incompatible functions
-  (`makebars`, `interp1q`), so the pipeline runs headless.
-- `examples/set_cast_params_P16N_example.m` — a worked example of the one
-  file every cruise/cast must supply (see below). Cast-specific — copy and
-  edit it, don't run it as-is.
-- `webapp/` — the web intake form (FastAPI + vanilla JS) that generates
+**It is not MATLAB-identical.** Octave is not MATLAB. Two casts that were processed in 2019 with IX_13 under MATLAB and re-run here with IX_15 differ from the MATLAB profiles by 0.35 to 1.1 cm/s RMS below 60 m, with single-depth differences up to about 4 cm/s, and seven Nuyina casts processed on an older snapshot of this package and on IX_15 differ from each other by 0.4 to 1.1 cm/s RMS (both comparisons, and what is known about the cause, are in [CHANGES.md](CHANGES.md)). For the public example below, the difference from LDEO's own published solution is about 6 cm/s in u and 3.5 cm/s in v; [the example's README](examples/p16n_2015_cast003/README.md) lists the known differences and says which have not been tested.
+
+**It is not a decision.** The package processes and flags. A person decides whether a cast is good ([docs/products.md](docs/products.md) says how to judge one). It does not process moorings or long time series.
+
+**It does not fetch your data or know your ship.** You supply the files; see [docs/adapters.md](docs/adapters.md). It does not publish an image to a registry: you build the image on your own machine.
+
+## Licence position
+
+The packaging (the `src/` package, `Dockerfile`, `stubs/`, the scripts and the documentation) is MIT-licensed; see [LICENSE](LICENSE). `ldeo_ix/` is **third-party code, and the MIT licence does not cover it.** Its upstream distribution has no licence file and no explicit redistribution grant, only a statement that the software is provided at no cost and without guarantees. [NOTICE.md](NOTICE.md) has the exact wording, the authors and the one exception inside the packaged code (`webapp/sadcp_convert.py`). Read it before you redistribute the image or this repository.
+
+## Install
+
+You need:
+
+- Linux or macOS (Windows through WSL2),
+- Docker (the `docker` command must work for your user),
+- Python 3.10 or newer,
+- internet access to install PyYAML, and once more to build the image (the build installs an Octave package and Python libraries).
+
+The example in this page has been run on Linux only. macOS and WSL2 should work, because the tool needs nothing but Python and the `docker` command, but they have not been tried.
+
+Tried with:
+
+```
+$ docker --version
+Docker version 29.10.1, build c48360f
+$ python3 --version
+Python 3.12.3
+```
+
+No other versions of either have been tried.
+
+```bash
+git clone https://github.com/botheredbybees/LDEO_IX_Octave.git
+cd LDEO_IX_Octave
+python3 -m venv .venv && . .venv/bin/activate && pip install .
+ldeo-ix build
+ldeo-ix version
+```
+
+`ldeo-ix build` needs the clone: the Dockerfile and `ldeo_ix/` are not part of the installed package. It builds the image `ldeo-ix-octave:ix15` on your machine and takes several minutes the first time. No ready-made image exists, so everyone builds their own. `ldeo-ix version` prints the package version and the image it found, for example:
+
+```
+ldeo-ix-octave 0.1.0.dev0
+image ldeo-ix-octave:ix15 sha256:8e02ab8c6ce5 upstream ecfda32 series ix15
+```
+
+(The image id on your machine will differ.)
+
+`ldeo-ix build --upstream-ref REF` builds from another upstream LDEO_IX commit by applying the same patch series. It refuses a ref the patches do not apply to. Only IX_15 (`ecfda32`) has been checked file by file against a full upstream tree; for any other ref only the nine files the patches replace are hash-checked.
+
+## Five-minute example
+
+The repository ships one public example: station 3 of GO-SHIP cruise P16N 2015, with LDEO's own published solution for the same cast as the reference. The data are not in the repository; they are a tarball (about 6 MB) meant to be a release asset of version 0.1.0, with this SHA-256:
+
+```
+6444488ba2b12168328f24f1e3400ffe8af4ae5fa4e875978c09bcecb42ce481
+```
+
+No release has been published yet, so for now rebuild the tarball yourself from the public archives; [the example's README](examples/p16n_2015_cast003/README.md) says how. Then:
+
+```bash
+tar -xzf p16n_2015_cast003.tar.gz
+cd p16n_2015_cast003
+ldeo-ix check
+```
+
+`ldeo-ix check` reads `cruise.yaml` in the current folder and every file it names, and starts no container:
+
+```
+warning: cast 3: the LADCP down-looker file does not cover the whole cast (2015-04-11 17:39:40 to 2015-04-11 21:16:41 UTC)
+warning: cast 3: the LADCP up-looker file does not cover the whole cast (2015-04-11 17:39:39 to 2015-04-11 21:16:38 UTC)
+checked 1 cast(s): 0 error(s), 2 warning(s)
+```
+
+The two warnings are expected here (the LADCP started recording about three minutes after the first CTD scan). Now process the cast:
+
+```bash
+ldeo-ix run
+```
+
+This takes four to five minutes. `ldeo-ix run` checks again, then starts one container per cast and shows everything Octave prints (about 28,000 lines; the same text is kept in `results/003/run.log`). It ends with:
+
+```
+== cast 3 (003) ==
+-- cast 3: ok in 267 s
+1 of 1 cast(s) processed
+```
+
+Last, the table of every cast in the file:
+
+```bash
+ldeo-ix report
+```
+
+```
+cast  stn  status  finished (UTC)        warnings  image         upstream
+003   3    ok      2026-12-01T02:12:38Z  9145      8e02ab8c6ce5  ecfda32
+```
+
+The `warnings` column counts every line of the cast's log that contains the word "warning". Most of them are Octave's own compatibility notices about the MATLAB code (this cast's log has 9,145 such lines, and only 5 of them do not start with the lowercase `warning:` that Octave prints). Use the number to spot a cast that differs a lot from the others, not as a quality score; [docs/products.md](docs/products.md) says how to find LDEO_IX's own warnings.
+
+The profile is `results/003/V7/003.lad`, and `results/003/provenance.json` records the code and inputs that made it. [docs/quickstart.md](docs/quickstart.md) goes through the example step by step and explains every file.
+
+## Your own cruise
+
+You write one `cruise.yaml`. This is the smallest useful one: one cast, hex CTD file, no shipboard ADCP.
+
+```yaml
+cruise: myvessel_2024
+root: .
+defaults:
+  ctd: {header_lines: 283, fields_per_line: 19, time_field: 11, pressure_field: 2, temperature_field: 3, salinity_field: 5, badvals: -9.0e+99, time_base: 0}
+  nav: {header_lines: 0, fields_per_line: 3, time_field: 1, lat_field: 2, lon_field: 3, time_base: 0}
+casts:
+  - station: 12
+    name: myvessel_012
+    ladcp: {down: ladcp/myvessel_012_down.000, up: ladcp/myvessel_012_up.000}
+    ctd: {hex: ctd/myvessel_012.hex, xmlcon: ctd/myvessel_012.XMLCON}
+    nav: nav/myvessel_012.navtable
+    time: {start: "2024-06-17T03:43:15Z", end: "2024-06-17T04:24:28.917Z"}
+    position: {lat: -42.559128, lon: 148.490637}
+```
+
+All paths are relative to `root:` (here, the folder holding the file). Times are UTC. The column numbers describe your own CTD and navigation files and count from 1. [docs/quickstart.md](docs/quickstart.md) lists every key, and [docs/vessel-data-preparation.md](docs/vessel-data-preparation.md) says what each input file must look like. The navigation table is the part you usually have to make yourself; [docs/adapters.md](docs/adapters.md) shows how.
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `ldeo-ix check` | Validates `cruise.yaml` and every file it names (including the LADCP clock against the cast times, the navigation coverage, and that Docker and the image are there). Runs nothing. Prints every problem. |
+| `ldeo-ix run` | Runs `ldeo-ix check`, then processes the casts, one container each, and writes `results/<cast>/provenance.json`. `--cast N` (repeatable) selects stations; `--from-step K` resumes at `process_cast` step K from the earlier checkpoints. |
+| `ldeo-ix report` | One table of every cast and its provenance record. Needs no Docker. |
+| `ldeo-ix build` | Builds the image from the repository clone. `--tag` names it; `--upstream-ref` builds another upstream commit. |
+| `ldeo-ix pull IMAGE` | A plain `docker pull`, for an image someone else has published. |
+| `ldeo-ix form` | Starts the web form on `127.0.0.1` (`--port`, default 8080); see below. |
+| `ldeo-ix version` | The package version and the image found. |
+
+`check`, `run`, `report` and `form` read `cruise.yaml` from the current folder unless you give `-c FILE`.
+
+## Exit codes
+
+| Command | 0 | 1 | 2 | Other |
+|---|---|---|---|---|
+| `check` | no errors (warnings are allowed) | | at least one error | |
+| `run` | every cast processed | at least one cast failed | refused: nothing was run | 130 Ctrl-C; 143 and 129 SIGTERM and SIGHUP |
+| `report` | always (it is not a gate) | | the file cannot be read | |
+| `form` | stopped with Ctrl-C | Docker failed | refused | |
+| `build`, `pull` | done | Docker failed | refused | |
+
+A bug in the tool itself (an unexpected exception) prints a Python traceback and exits 1.
+
+## Documents
+
+- [docs/quickstart.md](docs/quickstart.md): the example in full, every `cruise.yaml` key, every check message, the results.
+- [docs/vessel-data-preparation.md](docs/vessel-data-preparation.md): what each input file must look like, and moving from the old `scripts/process_cast.sh`.
+- [docs/adapters.md](docs/adapters.md): getting your own ship's data into that shape, with two worked examples.
+- [docs/products.md](docs/products.md): what each output file is and how to judge a cast.
+- `docs/sops/`: step-by-step procedures, one per task (install, prepare your data, process a cast, check the results, update the image and so on).
+- [CHANGES.md](CHANGES.md): every change made to LDEO_IX, and how the result compares with MATLAB.
+- [NOTICE.md](NOTICE.md): provenance and licence status of the third-party code.
+
+---
+
+# Without the command: the web form and the old script
+
+The rest of this page is the way the image was used before `ldeo-ix` existed. It still works. Use it if you want to build `set_cast_params.m` through a form, or to work in Octave by hand.
+
+## What's in the repository
+
+- `src/ldeo_ix_octave/` is the `ldeo-ix` command. `tests/` tests it.
+- `ldeo_ix/` is the LDEO_IX source (IX_15), patched to run under Octave 9.2 (see
+  `CHANGES.md` for every change). `patches/` is the same set of changes as a
+  patch series that rebuilds `ldeo_ix/` from an upstream checkout, and
+  `image.yaml` names the upstream commit.
+- `stubs/` are no-op replacements for plotting functions (`figure`, `plot`,
+  `subplot`, ...) and a few genuinely missing or incompatible functions, so the
+  pipeline runs headless.
+- `examples/p16n_2015_cast003/` is the public example above.
+  `examples/set_cast_params_P16N_example.m` is a worked example of the one file
+  every cruise or cast must supply when you work by hand (see below). It is
+  cast-specific: copy and edit it, don't run it as-is.
+- `webapp/` is the web intake form (FastAPI + vanilla JS) that generates
   `set_cast_params.m`; see `docs/superpowers/specs/2026-07-15-cruise-cast-intake-form-design.md`
   for its design.
-- `docs/vessel-data-preparation.md` — how to prepare your own vessel's data for
-  `scripts/process_cast.sh` if you're not AAD.
-- `Dockerfile` — builds the image from `docker.io/gnuoctave/octave:9.2.0`.
+- `scripts/process_cast.sh` is the older one-cast driver. `ldeo-ix run`
+  replaces it; see [docs/vessel-data-preparation.md](docs/vessel-data-preparation.md).
+- `Dockerfile` builds the image from `docker.io/gnuoctave/octave:9.2.0`.
 
 ## Build
 
+`ldeo-ix build` is the usual way. The plain Docker command builds the same image
+(the Dockerfile's defaults are the upstream commit in `image.yaml`):
+
 ```bash
-docker build -t ldeo-ix-octave .
+docker build -t ldeo-ix-octave:ix15 .
 ```
+
+The commands below use the tag `ldeo-ix-octave:ix15`.
 
 ## Usage
 
 ### Web intake form (default)
 
-`docker run ldeo-ix-octave` starts a web server on port 8080 for building
-`set_cast_params.m` through a form instead of hand-editing it. Mount your
+`docker run ldeo-ix-octave:ix15` starts a web server on port 8080 for building
+`set_cast_params.m` through a form instead of hand-editing it. `ldeo-ix form`
+does the same from your `cruise.yaml`: it mounts the cruise folder read-only,
+writes into `form_work/` inside it, and publishes the port on `127.0.0.1` only.
+The commands below show the plain Docker way. `ldeo-ix form`
+does the same from your `cruise.yaml`: it mounts the cruise folder read-only,
+writes into `form_work/` inside it, and publishes the port on `127.0.0.1` only.
+The commands below show the plain Docker way. Mount your
 working directory at `/data`, plus whichever source-data directories you
 have, then open the form in a browser:
 
@@ -55,7 +231,7 @@ docker run --rm -p 8080:8080 \
   -v "$(pwd)/my_cruise/sadcp:/sadcp_data" \
   -v "$(pwd)/my_cruise/nav:/navigation_data" \
   -v "$(pwd)/my_cruise/codas:/codas_data" \
-  ldeo-ix-octave
+  ldeo-ix-octave:ix15
 ```
 
 (Omit the `codas` mount line if your voyage has no CODAS output — Docker
@@ -130,7 +306,7 @@ plus the cast's raw data, in your current working directory —
 `process_cast.m` loads it automatically) is still available:
 
 ```bash
-docker run --rm -it -v "$(pwd)/my_cast:/data" ldeo-ix-octave octave-cli
+docker run --rm -it -v "$(pwd)/my_cast:/data" ldeo-ix-octave:ix15 octave-cli
 ```
 
 This drops you into `octave-cli` with `ldeo_ix/` and `stubs/` already on
@@ -149,7 +325,7 @@ checkpoint/resume behavior, and `begin_step`/`stop` arguments. You can also
 run a script non-interactively:
 
 ```bash
-docker run --rm -v "$(pwd)/my_cast:/data" ldeo-ix-octave octave-cli --eval "process_cast(3,1,0)"
+docker run --rm -v "$(pwd)/my_cast:/data" ldeo-ix-octave:ix15 octave-cli --eval "process_cast(3,1,0)"
 ```
 
 ## Why Octave instead of MATLAB
@@ -160,20 +336,22 @@ source-compatible; the patches in `CHANGES.md` close the small remaining
 gaps (a couple of reserved-keyword collisions, one missing builtin, and
 headless plotting).
 
-## Magnetic declination via `ppigrf`
+## Magnetic declination
 
-This image includes a real `magdec` command-line tool (implemented in Python
-via the `ppigrf` library, which provides IGRF-14 magnetic field calculations)
-because the original tool's distribution is currently unreachable. This
-matters because `loadnav.m` expects to call `magdec` to fetch accurate
-magnetic declination for each cast's position and date — if the tool isn't
-found, the pipeline silently falls back to a hardcoded 1999/2000-vintage
-magnetic model, resulting in systematically inaccurate current profiles. With
-the tool in place, every cast gets the proper IGRF-14 declination for its
-actual survey location and date.
+`loadnav.m` needs the magnetic declination at the cast's position and date.
+LDEO_IX IX_15 computes it with its own built-in IGRF13 code (`p.magdec_source = 2`),
+which reads `IGRF13coeffs.xlsx` through the Octave Forge `io` package that the
+image installs. The position it uses is the median of the whole navigation table,
+so keep the table to the cast (see `docs/vessel-data-preparation.md`).
+
+The image also contains a `magdec` command-line tool (`magdec/`, built on the
+`ppigrf` library, IGRF-14), written because the original tool's distribution is
+unreachable. IX_15 no longer calls it by default; it is used only if you set
+`p.magdec_source = 1`. On seven Nuyina casts the two sources differ by 0.013 to
+0.021 degrees in declination (IX_15's built-in IGRF13 is the lower); `CHANGES.md` has
+the details.
 
 ## License
 
-The packaging (Dockerfile, `stubs/`, documentation) is MIT-licensed — see
-`LICENSE`. `ldeo_ix/` is third-party code with no formal upstream license;
-see `NOTICE.md`.
+See "Licence position" at the top of this page, `LICENSE` (MIT, for the packaging)
+and `NOTICE.md` (third-party code).

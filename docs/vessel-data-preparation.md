@@ -1,184 +1,157 @@
-# Preparing Your Vessel's Data for `process_cast.sh`
+# Preparing your vessel's data for `ldeo-ix`
 
-`scripts/process_cast.sh` drives this repo's webapp + `process_cast()` pipeline for one
-LADCP cast, given local files staged in a fixed layout and a `cast-config.json` describing
-them. It has no knowledge of any particular vessel, instrument brand, or data archive — that
-part is up to you. This page describes the contract your own fetch/prep script must satisfy.
+`ldeo-ix` processes LADCP casts from files in one folder, described by one `cruise.yaml`. It has no knowledge of any particular vessel, instrument brand or data archive. That part is yours. This page describes the contract your own preparation step (an [adapter](adapters.md)) has to meet.
 
-## Staging layout
+## The folder layout
 
-Create a directory (anywhere on disk) with these subdirectories:
+Pick one folder (the `root:` in `cruise.yaml`) and put every input file under it. The sub-folders are yours to name. Every path in `cruise.yaml` is written relative to the root, and the package refuses an absolute path or a `..` in one.
 
-| Subdirectory | Mounted at | Contents |
-|---|---|---|
-| `ctd/` | `/ctd_data` (read-only) | Raw Sea-Bird `.hex`+`.XMLCON`, or an already-converted file (see CTD below) |
-| `nav/` | `/navigation_data` (read-only) | Your prepared nav table (see Navigation below) |
-| `ladcp/` | `/ladcp_data` (read-only) | The cast's raw LADCP down/up files |
-| `data/` | `/data` (read-write) | Starts empty (or holds a pre-converted CTD/SADCP file you copied in yourself — see CTD/SADCP sections below); becomes the working directory |
-| `codas/` | `/codas_data` (read-only, optional) | A CODAS `contour/` directory, if you want SADCP-convert to run |
-| `sadcp/` | `/sadcp_data` (read-only, optional) | An already-converted SADCP `.mat`, if you have one and want to skip SADCP-convert |
+```
+my_cruise/
+  cruise.yaml
+  ladcp/      raw LADCP down and up files
+  ctd/        CTD .hex and .XMLCON, or converted ASCII files
+  nav/        your navigation tables
+  codas/      (optional) a CODAS contour/ folder
+  sadcp/      (optional) a converted SADCP .mat file
+  results/    created by `ldeo-ix run`; one folder per cast
+```
 
-Only create `codas/`/`sadcp/` if you're using one of them — `scripts/process_cast.sh` only
-mounts what your `cast-config.json` actually asks for.
+The container sees the root folder read-only, so your inputs cannot be changed by a run. Results go to `results/<cast name>/`. The container runs as the user who called `ldeo-ix`, so the results belong to you, not to root.
+
+Folder paths containing a colon or a comma are refused, because Docker cannot mount them safely.
 
 ## CTD
 
-Two options:
+Two options, set under `ctd:` for each cast:
 
-- **Raw Sea-Bird `.hex` + `.XMLCON`** (most common if you don't already run Sea-Bird's own SBE
-  Data Processing software): set `ctd_hex`/`ctd_xmlcon` in your cast-config.json (paths relative
-  to `ctd/`). The script runs Quick-convert for you. Quick-convert's output is explicitly marked
-  `UNVALIDATED_QUICKCONVERT` — it hasn't been checked against Sea-Bird's own reference conversion
-  software, so treat it as a real but unvalidated conversion, not a substitute for SBE Data
-  Processing if you have access to it.
-- **Already-converted `.cnv`**: copy it into your staging directory's `data/` subdirectory
-  yourself, then set `ctd_cnv` to its path relative to `data/` (e.g. `"my_cast.cnv"` if you
-  copied it to `data/my_cast.cnv`). The script passes this straight through without touching it.
+- **A raw Sea-Bird `.hex` file with its `.XMLCON`**: `ctd: {hex: ctd/012.hex, xmlcon: ctd/012.XMLCON}`. The image converts them with Quick-convert. Its output is marked `UNVALIDATED_QUICKCONVERT`: it has not been checked against Sea-Bird's own conversion software, so treat it as a real but unvalidated conversion, not a substitute for SBE Data Processing if you have access to it. The converted file is written to `results/<cast>/quick_convert/`.
+- **An already-converted ASCII file**: `ctd: {cnv: ctd/012.cnv}`. The package passes it to LDEO_IX untouched.
 
-Either way, you also need the CTD column-mapping fields: `ctd_header_lines`,
-`ctd_fields_per_line`, `ctd_time_field`, `ctd_pressure_field`, `ctd_temperature_field`,
-`ctd_salinity_field` (all 1-indexed column positions, matching Octave/MATLAB convention),
-`ctd_badvals` (the numeric flag your file uses for missing data — Sea-Bird files commonly use
-`-9e99`), and `ctd_time_base` (usually `0`). If you don't already know these, run the webapp's
-web form once against your first cast — its file preview/column-mapping UI shows you these
-values interactively — and reuse them for the rest of that instrument's casts.
+Either way, you also describe the columns, once under `defaults: ctd:` or per cast under `ctd:`. All column numbers count from 1:
 
-## Navigation — the one step you'll need to build yourself
+| Key | Meaning |
+|---|---|
+| `header_lines` | Lines to skip at the top. |
+| `fields_per_line` | Columns in each data row. |
+| `time_field`, `pressure_field`, `temperature_field`, `salinity_field` | Which column holds each. |
+| `badvals` | The number the file uses for missing data. Sea-Bird files often use `-9e99`; in YAML it must be written `-9.0e+99` (with the dot), or it is read as text and refused. |
+| `time_base` | `0`: the time column is elapsed seconds since `time.start`. `1`: the time column is the day of the year. Other values are not interpreted by this package. |
 
-This is the part that's genuinely different for every organization. `process_cast.sh` (and the
-webapp underneath it) requires your nav data as a **plain whitespace-delimited, all-numeric**
-table, one row per fix, no header. Columns are, in order: `elapsed_seconds`, `latitude_decimal_degrees`,
-`longitude_decimal_degrees`:
+If you do not know the column numbers, run `ldeo-ix form`: the web form previews your file and lets you pick the columns, and you can copy the numbers into `cruise.yaml`.
+
+For the converter in the image, the Nuyina file had its header end at line 283 (`header_lines: 283`), 19 columns, time in column 11, pressure in 2, temperature in 3 and salinity in 5. Those numbers belong to that CTD's configuration. Yours will differ: read them from the converted file in `results/<cast>/quick_convert/` after a first run.
+
+## Navigation: the part you build yourself
+
+This is different for every organisation. The package needs your navigation as a **plain whitespace-separated, all-numeric table**, one row per fix, no header, with a time column, a latitude column and a longitude column. The usual layout is `elapsed_seconds latitude longitude`:
 
 ```
 0.000 -42.559128 148.490637
 10.021 -42.559140 148.490655
 ```
 
-`elapsed_seconds` must be relative to the same cast start time you put in `time_start`.
-Latitude/longitude must already be in decimal degrees (not NMEA `ddmm.mmmm`).
+- With `time_base: 0` the first column is elapsed seconds counted from the cast's `time.start`. Rows before the start are negative.
+- Latitude and longitude must be in decimal degrees, not NMEA `ddmm.mmmm`.
+- You name the columns under `defaults: nav:` with `time_field`, `lat_field`, `lon_field`, and the table's `header_lines` (`0` for a table with no header) and `fields_per_line` (`3` above).
+- `ldeo-ix check` reads the whole table. It refuses rows that are not all numbers or are out of range, a table with fewer than two good fixes, and a table that does not cover `0` to the cast duration (with one second of slack). It only tests coverage when `time_base` is `0`.
 
-Keep your nav table scoped to roughly the cast's own duration, not much more. When `drot` isn't
-set manually (the normal case — see "Magnetic declination" below), `loadnav.m` computes magnetic
-declination from the median position of the *entire* nav table it's given, not a cast-specific
-time window, so a table covering a whole day or a long transit can pull the computed declination
-away from the cast's real position. Fetch/prep scripts that pull only the cast's own day (plus the
-next day's file too, for a cast that straddles midnight) are already about right.
+**Keep the table to the cast, not the day.** LDEO_IX computes the magnetic declination from the median position of the whole table it is given. A table that covers a day, or a long transit, can pull the declination away from the cast's real position. `ldeo-ix check` warns when the table spans more than the cast plus four hours on either side. A table that covers the cast plus an hour or two on each side is about right. A cast that straddles midnight needs both days' fixes in the table.
 
-Whatever format your vessel's nav logging actually produces — NMEA sentences, a CSV export, a
-proprietary logger dump — you need a small one-off script that reads it and writes this table.
-`scripts/gngga_to_navtable.py` in this repo is AAD's own converter, for AAD's own Kongsberg
-GNGGA proc/csv export format: it's a real, complete example of the shape such a converter takes
-(parse timestamps, convert NMEA degrees/minutes to decimal, compute elapsed seconds relative to
-a `--cast-start` you pass on the command line) — but its column names and input format are
-specific to AAD's own pipeline. Yours will look different; don't try to reuse it verbatim unless
-your raw nav data happens to be in exactly the same shape.
+Whatever your vessel's navigation log looks like (NMEA sentences, a CSV export, a proprietary logger dump), you need a small script that reads it and writes this table. `scripts/gngga_to_navtable.py` is AAD's converter for its own GPS (GGA) export. It is a complete example of the shape of such a converter and is described in [docs/adapters.md](adapters.md). Its column names and input format are specific to AAD's pipeline; do not reuse it unless your data has exactly that shape.
 
-Once you have your nav table, set `nav` in your cast-config.json to its path relative to
-`nav/`, plus `nav_header_lines` (`0` for a header-free table like the one above),
-`nav_fields_per_line` (`3`), `nav_time_field`, `nav_lat_field`, `nav_lon_field` (`1`, `2`, `3`
-for the column order shown above).
+## Shipboard ADCP (optional)
 
-## SADCP (optional)
+If you have shipboard ADCP (SADCP) data already processed through UHDAS and CODAS, its `contour/` folder (holding `contour_xy.mat` and `contour_uv.mat`) is what the conversion expects: `sadcp: {contour_dir: codas/contour}`. The image converts it once per cast to `results/<cast>/sadcp_convert/<instrument>.SADCP.mat`. The conversion is a Python port of LDEO_IX's own `mkSADCP.m` and does no calibration of its own.
 
-If you have vessel-mounted ADCP (VM-ADCP/SADCP) data already processed through UHDAS+CODAS, its
-`contour/` directory (containing `contour_xy.mat` and `contour_uv.mat`) is exactly what
-SADCP-convert expects — no special preparation needed. Set `sadcp_contour_dir` in your
-cast-config.json to that directory's path relative to `codas/`.
+If you already have a converted `.mat` file, use `sadcp: {mat: sadcp/my_sadcp.mat}` instead. Give one of the two, not both.
 
-If you don't run CODAS but already have a converted SADCP `.mat` file some other way, copy it
-into `sadcp/` and set `sadcp_mat_path` instead.
+If you have no shipboard ADCP data, leave `sadcp:` out. LDEO_IX processes the cast without it, with less independent control on the result.
 
-If you have no SADCP data at all, omit both — LADCP processing works without a SADCP reference,
-just with less independent quality control on the final solution.
+## Magnetic declination: do not set it
 
-## Magnetic declination — don't set it manually
+`cruise.yaml` has no `drot` key, and the package refuses one (also inside `extra:`). With real navigation, LDEO_IX computes the declination itself in step 3 of `process_cast`, and the LDEO_IX manual says it must be left to do so: setting it by hand changes when a bottom-track quality test applies and gives a different, wrong solution. If your instrument reports a declination, do not copy it into `cruise.yaml`.
 
-`cast-config.json` has no `drot` field, and `scripts/process_cast.sh` rejects a config that sets
-one. This is deliberate: per Andreas Thurnherr's own LDEO_IX manual, once real GPS navigation
-data is loaded, magnetic declination must be left to compute naturally in `process_cast`'s own
-processing step 3 — supplying it manually changes the timing of a bottom-track quality-control
-threshold and produces a materially different, incorrect solution. If your instrument's own
-software reports a declination value, don't put it in your cast-config.json; the pipeline
-computes its own from your real nav data. See the main `README.md`'s "Magnetic declination via
-`ppigrf`" section for what that computation actually is — a real, position-dependent IGRF-14
-lookup, not a placeholder — which is exactly why getting the nav-table window right (above)
-matters more than it used to.
+LDEO_IX IX_15 computes the declination with its own built-in IGRF13 code (`p.magdec_source = 2`). It uses the median position of the navigation table, which is why the table has to be scoped to the cast.
 
-## Pre-flight validation — the script fails fast with clear errors
+## What `ldeo-ix check` tests before anything runs
 
-Before starting any Docker container or processing step, `scripts/process_cast.sh` validates your
-`cast-config.json` and staging directory against the contract described above, with explicit error
-messages for any problems:
+`ldeo-ix check` reads `cruise.yaml` and every file it names, starts no container, and prints every problem it finds, not only the first. Among them:
 
-- **Required fields**: `station`, `cast_name`, `ladcpdo`, `ladcpup`, `nav`, `lat`, `lon`,
-  `time_start`, `time_end` must all be present.
-- **CTD source**: must provide either (`ctd_hex` AND `ctd_xmlcon` together) or `ctd_cnv` alone;
-  setting `ctd_hex` without `ctd_xmlcon` (or vice versa) is rejected.
-- **SADCP source**: can provide either `sadcp_contour_dir` or `sadcp_mat_path`, but not both.
-  If you set `sadcp_contour_dir`, the staging directory must have a `codas/` subdirectory. If you
-  set `sadcp_mat_path`, the staging directory must have a `sadcp/` subdirectory.
-- **Magnetic declination**: the config must not include a `drot` field.
+- **The file**: unknown keys, a missing `root:`, `cruise:` or casts, two casts with the same station or name, times that are not ISO 8601, a position out of range, a `drot`.
+- **The CTD source**: exactly one of `hex` with `xmlcon`, or `cnv`.
+- **The SADCP source**: `contour_dir` or `mat`, not both.
+- **The files**: each named file exists and can be read.
+- **The LADCP files**: each is RDI PD0 data, and its first and last ensemble times overlap the cast window. The down and up files must overlap each other.
+- **The navigation table**: as above.
+- **Docker**: the `docker` command works and the image exists.
 
-If any of these conditions fail, the script exits immediately with a clear error message — you
-won't get a halfway-through-Docker error buried in logs. This means your fetch/prep script can
-validate once and trust that if `process_cast.sh` runs, the inputs are good.
+If anything is an error, `ldeo-ix run` refuses to start (exit code 2) and runs nothing. `docs/quickstart.md` lists the messages and what to do about each.
 
-## Putting it together: `cast-config.json`
+## Putting it together: `cruise.yaml`
 
-```json
-{
-  "station": 12,
-  "cast_name": "myvessel_012",
-  "ladcpdo": "myvessel_012_down.000",
-  "ladcpup": "myvessel_012_up.000",
-  "ctd_hex": "myvessel_012.hex",
-  "ctd_xmlcon": "myvessel_012.XMLCON",
-  "ctd_header_lines": 283,
-  "ctd_fields_per_line": 19,
-  "ctd_time_field": 11,
-  "ctd_pressure_field": 2,
-  "ctd_temperature_field": 3,
-  "ctd_salinity_field": 5,
-  "ctd_badvals": -9e99,
-  "ctd_time_base": 0,
-  "nav": "myvessel_012.navtable",
-  "nav_header_lines": 0,
-  "nav_fields_per_line": 3,
-  "nav_time_field": 1,
-  "nav_lat_field": 2,
-  "nav_lon_field": 3,
-  "sadcp_contour_dir": "contour",
-  "lat": -42.559128,
-  "lon": 148.490637,
-  "time_start": [2024, 6, 17, 3, 43, 15],
-  "time_end": [2024, 6, 17, 4, 24, 28.917]
-}
+```yaml
+cruise: myvessel_2024
+root: .
+defaults:
+  ctd: {header_lines: 283, fields_per_line: 19, time_field: 11, pressure_field: 2, temperature_field: 3, salinity_field: 5, badvals: -9.0e+99, time_base: 0}
+  nav: {header_lines: 0, fields_per_line: 3, time_field: 1, lat_field: 2, lon_field: 3, time_base: 0}
+casts:
+  - station: 12
+    name: myvessel_012
+    ladcp: {down: ladcp/myvessel_012_down.000, up: ladcp/myvessel_012_up.000}
+    ctd: {hex: ctd/myvessel_012.hex, xmlcon: ctd/myvessel_012.XMLCON}
+    nav: nav/myvessel_012.navtable
+    sadcp: {contour_dir: codas/contour}
+    time: {start: "2024-06-17T03:43:15Z", end: "2024-06-17T04:24:28.917Z"}
+    position: {lat: -42.559128, lon: 148.490637}
 ```
 
-`station` becomes both `process_cast`'s station argument and the cast's `ladcp_station`/
-`ladcp_cast` fields. `time_start`/`time_end` are `[year, month, day, hour, minute, second]`,
-matching `process_cast`'s own date-vector convention (seconds may have a fractional part).
+`station` is the number LDEO_IX uses for the cast (it becomes both the station and the cast number). `name` names the results folder and the output files: letters, digits, `.`, `_` and `-`. Times are ISO 8601 and UTC; a time with no timezone is read as UTC. `docs/quickstart.md` lists every key.
 
-Run it:
+Then:
 
 ```bash
-docker build -t ldeo-ix-octave .   # once, or whenever the image changes
-scripts/process_cast.sh /path/to/your/staging-dir /path/to/cast-config.json
+ldeo-ix check -c my_cruise/cruise.yaml
+ldeo-ix run -c my_cruise/cruise.yaml
 ```
 
-## Writing your own vessel-specific fetch script
+## Upgrading from `process_cast.sh`
 
-The usual pattern:
+`scripts/process_cast.sh` is the older driver. It processes one cast from a `cast-config.json`, needs `jq` and `curl`, and starts a web server inside a container to do it. It does not pass the `extra` settings (`zbottom`, `ctdmaxlag`) at all. `ldeo-ix run` replaces it and gave the same profile as the script on the one cast it was compared with (a Nuyina 202324050 cast, the `.lad` file identical, compared on 2026-12-01 with the same image and without `zbottom`, which the script cannot pass). The script is still in the repository.
 
-1. Fetch your raw LADCP/CTD/nav/SADCP data by whatever means your organization uses (an S3
-   bucket, a shipboard NAS, a manual USB transfer — this repo has no opinion).
-2. Convert your raw nav data to the plain-numeric contract above.
-3. Stage everything into the layout at the top of this page.
-4. Write a `cast-config.json` like the one above.
-5. Call `scripts/process_cast.sh <staging-dir> <cast-config.json>`.
+| Old `cast-config.json` key | New `cruise.yaml` key |
+|---|---|
+| `station` | `casts[].station` |
+| `cast_name` | `casts[].name` |
+| `ladcpdo` | `casts[].ladcp.down` |
+| `ladcpup` | `casts[].ladcp.up` (optional) |
+| `ctd_hex`, `ctd_xmlcon` | `casts[].ctd.hex`, `casts[].ctd.xmlcon` |
+| `ctd_cnv` | `casts[].ctd.cnv` |
+| `ctd_header_lines`, `ctd_fields_per_line`, `ctd_time_field`, `ctd_pressure_field`, `ctd_temperature_field`, `ctd_salinity_field`, `ctd_badvals`, `ctd_time_base` | the same names without the `ctd_` prefix, under `defaults.ctd` (or under `casts[].ctd` for one cast) |
+| `nav` | `casts[].nav` |
+| `nav_header_lines`, `nav_fields_per_line`, `nav_time_field`, `nav_lat_field`, `nav_lon_field`, `nav_time_base`, `nav_error` | the same names without the `nav_` prefix, under `defaults.nav` |
+| `sadcp_contour_dir` | `casts[].sadcp.contour_dir` |
+| `sadcp_mat_path` | `casts[].sadcp.mat` |
+| `lat`, `lon` | `casts[].position.lat`, `casts[].position.lon` |
+| `time_start`, `time_end` (`[year, month, day, hour, minute, second]`) | `casts[].time.start`, `casts[].time.end` (ISO 8601, UTC) |
+| `btrk_mode`, `btrk_used` | not settable; the values in use are `3` and `1` |
+| (not available) | `casts[].extra`: `zbottom`, `ctdmaxlag` |
+| (not available) | `casts[].ladcp.skip_clock_check` |
+| `drot` | refused, as before |
 
-AAD's own such script exists (it fetches from AAD's private shore-side S3 bucket) but
-deliberately isn't part of this repo — it's 100% specific to AAD's own archive and credentials,
-and bundling it here would make this repo work well for one organization at the expense of being
-usable by anyone else. Yours will look different, and that's the point.
+Three differences in how paths are written:
+
+- Old paths were relative to the sub-folders of the staging directory (`ctd/`, `nav/`, `ladcp/`). New paths are relative to `root:` and include the sub-folder: `ctd/myvessel_012.hex`.
+- The old `ctd_cnv` was relative to the staging directory's `data/` folder. The new `ctd.cnv` is relative to `root:`.
+- The old `codas/` and `sadcp/` mounts are now ordinary sub-folders of the root.
+
+## The usual pattern for your own adapter
+
+1. Fetch your raw LADCP, CTD, navigation and shipboard ADCP data by whatever means your organisation uses (an S3 bucket, a shipboard file share, a USB stick). This package has no opinion.
+2. Convert your raw navigation to the table above, with the same `time.start` as the cast in `cruise.yaml`.
+3. Put everything under one root folder.
+4. Write a `cruise.yaml` like the one above.
+5. Run `ldeo-ix check`, then `ldeo-ix run`.
+
+AAD's own such script fetches from AAD's private shore-side archive. It is deliberately not part of this repository: it is specific to AAD's archive and credentials, and bundling it would make the repository work for one organisation at the expense of everyone else. See [docs/adapters.md](adapters.md) for the two worked examples that are here.
