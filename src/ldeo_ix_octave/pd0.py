@@ -1,5 +1,7 @@
 """Read the first and last ensemble time of an RDI Workhorse PD0 file (variable leader real-time clock)."""
 import datetime as dt
+from array import array
+from itertools import accumulate
 from pathlib import Path
 
 
@@ -28,6 +30,7 @@ def _clock(data: bytes, pos: int, size: int, n_types: int):
 def time_span(path):
     data = Path(path).read_bytes()
     pos, valid, first, last = 0, 0, None, None
+    prefix = None   # running byte sums, built on first use, so a checksum costs O(1) however much junk there is
     while pos + 6 <= len(data):
         if data[pos] != 0x7F or data[pos + 1] != 0x7F:
             nxt = data.find(b"\x7f\x7f", pos + 1)
@@ -39,8 +42,17 @@ def time_span(path):
         n_types = data[pos + 5]
         # an ensemble is `size` bytes plus a 2-byte checksum (sum of those bytes mod 65536); anything else is a false
         # sync or a truncated tail, so resync from the next byte
-        if (size < 6 + 2 * n_types or pos + size + 2 > len(data)
-                or sum(data[pos:pos + size]) & 0xFFFF != int.from_bytes(data[pos + size:pos + size + 2], "little")):
+        end = pos + size + 2
+        # cheap test first, so corrupt input does not cost a checksum per byte: the next ensemble must start here or
+        # the file must end here (fewer than 2 bytes left). A last ensemble followed by trailing junk is therefore not
+        # accepted; that is the price of keeping resync linear.
+        if (size < 6 + 2 * n_types or end > len(data)
+                or (len(data) - end >= 2 and data[end:end + 2] != b"\x7f\x7f")):
+            pos += 1
+            continue
+        if prefix is None:
+            prefix = array("Q", accumulate(data, initial=0))
+        if (prefix[pos + size] - prefix[pos]) & 0xFFFF != int.from_bytes(data[pos + size:end], "little"):
             pos += 1
             continue
         valid += 1

@@ -1,4 +1,5 @@
 import datetime as dt
+import time
 
 import pytest
 
@@ -109,3 +110,25 @@ def test_an_ensemble_with_an_invalid_clock_is_skipped_among_good_ones(tmp_path):
     f = tmp_path / "a.000"
     f.write_bytes(ensemble(T0) + ensemble(at(1), clock=bytes(7)) + ensemble(at(2)))
     assert pd0.time_span(f) == (T0, at(2))
+
+
+@pytest.mark.parametrize("blob", [b"\x7f\x7f\xff\xff" * 262144, b"\x7f" * 1048576], ids=["7f7fffff", "7f"])
+def test_corrupt_megabyte_blobs_are_refused_quickly(tmp_path, blob):
+    f = tmp_path / "a.000"
+    f.write_bytes(blob)
+    t = time.monotonic()
+    with pytest.raises(pd0.Pd0Error):
+        pd0.time_span(f)
+    assert time.monotonic() - t < 5
+
+
+def test_a_valid_ensemble_ending_exactly_at_the_end_of_the_file_counts(tmp_path):
+    f = tmp_path / "a.000"
+    f.write_bytes(ensemble(T0) + ensemble(at(1)))
+    assert pd0.time_span(f) == (T0, at(1))
+
+
+def test_trailing_junk_after_the_last_ensemble_leaves_the_previous_one_as_last(tmp_path):
+    f = tmp_path / "a.000"
+    f.write_bytes(ensemble(T0) + ensemble(at(1)) + ensemble(at(2)) + b"abc")
+    assert pd0.time_span(f) == (T0, at(1))
