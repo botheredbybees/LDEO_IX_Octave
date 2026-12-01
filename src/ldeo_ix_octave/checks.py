@@ -70,8 +70,12 @@ def _check_cast(cruise, cast) -> list:
     if cast.sadcp_contour_dir:
         folder = cruise.root / cast.sadcp_contour_dir
         for name in ("contour_xy.mat", "contour_uv.mat"):
-            if not (folder / name).is_file():
-                err(f"shipboard ADCP file not found: {cast.sadcp_contour_dir}/{name}")
+            try:
+                present = (folder / name).is_file()
+            except OSError:
+                present = False
+            if not present:
+                err(f"shipboard ADCP file not found or unreadable: {cast.sadcp_contour_dir}/{name}")
 
     out += _check_pd0(cast, down, up)
     if nav is not None:
@@ -147,8 +151,8 @@ def _check_nav(cast, path) -> list:
     if low > 1 or high < duration - 1:
         out.append(Problem("error", cast.station,
                            f"navigation covers {low:.0f} to {high:.0f} s from time.start but the cast needs 0 to {duration:.0f} s"))
-    elif high - low > duration + 4 * 3600:
+    elif high - low > duration + 8 * 3600:
         out.append(Problem("warning", cast.station,
-                           f"the navigation table spans {(high - low) / 3600:.1f} h; keep it to the cast plus about an hour each side "
+                           f"the navigation table spans {(high - low) / 3600:.1f} h; more than four hours either side of the cast is too much; keep it to the cast plus an hour or two each side "
                            "(the magnetic declination uses the median position of the whole table)"))
     return out

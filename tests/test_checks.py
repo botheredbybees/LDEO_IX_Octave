@@ -111,3 +111,48 @@ def test_only_selected_casts_are_checked(tmp_path):
     cruise = build(tmp_path)
     (cruise.root / "ctd" / "004.hex").unlink()
     assert checks.check_cruise(cruise, stations=[4]) != []
+
+
+def test_a_nuyina_sized_table_two_hours_either_side_is_not_flagged(tmp_path):
+    cruise = build(tmp_path, nav_rows=[f"{t} -63.5 141.2" for t in range(-7200, 2700 + 7200 + 1, 60)])
+    assert checks.check_cruise(cruise) == []
+
+
+def test_a_table_spanning_far_more_than_the_cast_is_a_warning_not_an_error(tmp_path):
+    cruise = build(tmp_path, nav_rows=[f"{t} -63.5 141.2" for t in range(-86400, 2700 + 86400 + 1, 600)])
+    problems = checks.check_cruise(cruise)
+    assert not messages(problems) and any("spans" in m for m in messages(problems, "warning"))
+
+
+def test_a_nonzero_time_base_skips_the_coverage_check_with_a_warning(tmp_path):
+    cruise = build(tmp_path, nav_rows=["5 -63.5 141.2", "6 -63.5 141.2"])
+    cruise = parse_cruise({"cruise": "X", "root": "data", "defaults": {"nav": {"time_field": 1, "lat_field": 2, "lon_field": 3, "time_base": 4}},
+                           "casts": [{**{"station": 4, "name": "c4", "ladcp": {"down": "ladcp/004dn.000", "up": "ladcp/004up.000"},
+                                         "ctd": {"hex": "ctd/004.hex", "xmlcon": "ctd/004.XMLCON"}, "nav": "nav/004.navtable",
+                                         "time": {"start": "2026-06-17T01:10:00Z", "end": "2026-06-17T01:55:00Z"},
+                                         "position": {"lat": -63.5, "lon": 141.2}}}]}, tmp_path)
+    problems = checks.check_cruise(cruise)
+    assert not messages(problems) and any("not checked" in m for m in messages(problems, "warning"))
+
+
+def test_fewer_than_two_good_fixes_is_an_error(tmp_path):
+    assert any("at least two" in m for m in messages(checks.check_cruise(build(tmp_path, nav_rows=["0 -63.5 141.2"]))))
+
+
+def test_down_and_up_files_from_different_deployments_are_an_error(tmp_path):
+    cruise = build(tmp_path)
+    write_pd0(cruise.root / "ladcp" / "004up.000", dt.datetime(2026, 6, 20, 1, 5), seconds=3300)
+    assert any("not from the same deployment" in m for m in messages(checks.check_cruise(cruise)))
+
+
+def test_a_missing_sadcp_contour_file_is_an_error(tmp_path):
+    cruise = build(tmp_path, extra_cast={"sadcp": {"contour_dir": "codas/contour"}})
+    assert any("contour_xy.mat" in m for m in messages(checks.check_cruise(cruise)))
+
+
+def test_a_nan_time_and_a_byte_order_mark_are_handled(tmp_path):
+    cruise = build(tmp_path, nav_rows=["nan -63.5 141.2"] + [f"{t} -63.5 141.2" for t in range(-100, 2800, 10)])
+    assert any("not all-numeric" in m for m in messages(checks.check_cruise(cruise)))
+    nav = cruise.root / "nav" / "004.navtable"
+    nav.write_bytes(b"\xef\xbb\xbf" + "\n".join(f"{t} -63.5 141.2" for t in range(-100, 2800, 10)).encode() + b"\n")
+    assert checks.check_cruise(cruise) == []
