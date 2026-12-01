@@ -5,6 +5,9 @@ Usage: python3 scripts/make_patches.py UPSTREAM_DIR SERIES
 UPSTREAM_DIR is a clone of github.com/athurnherr/LDEO_IX at the ref the series is for (its .git folder is ignored).
 Writes patches/<series>/series, files/ (the replacement and added files) and diffs/ (unified diffs, for people to read).
 Deterministic: the same inputs give the same bytes (sorted, no timestamps), so a re-run leaves git status clean.
+File modes are not recorded: a replaced file keeps upstream's mode when the series is applied, so a mode-only
+difference between upstream and ldeo_ix/ (whether or not the bytes also differ) is lost. The script prints a warning
+on stderr for each file whose executable bit differs.
 """
 import difflib
 import hashlib
@@ -55,9 +58,10 @@ def main(upstream: str, series: str, mine: Path = REPO / "ldeo_ix", out: Path = 
     lines = []
     for rel in sorted(set(a) | set(b)):
         pa, pb = a.get(rel), b.get(rel)
-        if pa is not None and pb is not None and pa.read_bytes() == pb.read_bytes():
-            if bool(pa.stat().st_mode & stat.S_IXUSR) != bool(pb.stat().st_mode & stat.S_IXUSR):
-                print(f"warning: {rel} differs from upstream only in its executable bit (not recorded)", file=sys.stderr)
+        same_bytes = pa is not None and pb is not None and pa.read_bytes() == pb.read_bytes()
+        if pa is not None and pb is not None and bool(pa.stat().st_mode & stat.S_IXUSR) != bool(pb.stat().st_mode & stat.S_IXUSR):
+            print(f"warning: {rel} differs from upstream in its executable bit, which is not recorded", file=sys.stderr)
+        if same_bytes:
             continue
         if pb is not None:
             (base / "files" / rel).parent.mkdir(parents=True, exist_ok=True)

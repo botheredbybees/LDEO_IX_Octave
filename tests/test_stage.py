@@ -1,4 +1,5 @@
 import hashlib
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -119,6 +120,113 @@ def test_a_missing_series_file_or_upstream_folder_is_a_build_error(tmp_path):
     (tmp_path / "up").mkdir()
     with pytest.raises(BuildError):
         stage.apply_series(tmp_path / "up", tmp_path / "no_series")
+
+
+def test_a_replace_whose_target_is_a_symlink_to_outside_is_refused_and_the_outside_file_is_untouched(tmp_path):
+    up, series = make(tmp_path)
+    outside = tmp_path / "outside.m"
+    outside.write_bytes(b"old\n")  # same bytes as the base, so only the symlink guard can stop it
+    (up / "sub" / "a.m").unlink()
+    (up / "sub" / "a.m").symlink_to(outside)
+    before = snapshot(up)
+    with pytest.raises(BuildError, match="sub/a.m.*symbolic link"):
+        stage.apply_series(up, series)
+    assert outside.read_bytes() == b"old\n" and snapshot(up) == before and (up / "sub" / "a.m").is_symlink()
+
+
+def test_an_add_under_a_symlinked_folder_pointing_outside_is_refused_and_nothing_is_written_outside(tmp_path):
+    up, series = make(tmp_path)
+    outside = tmp_path / "outside_dir"
+    outside.mkdir()
+    (up / "link").symlink_to(outside, target_is_directory=True)
+    (series / "files" / "link").mkdir()
+    (series / "files" / "link" / "x.m").write_bytes(b"fresh")
+    (series / "series").write_text(f"add\tlink/x.m\t-\t{h(b'fresh')}\nadd\tlink/deeper/y.m\t-\t{h(b'fresh')}\n")
+    (series / "files" / "link" / "deeper").mkdir()
+    (series / "files" / "link" / "deeper" / "y.m").write_bytes(b"fresh")
+    with pytest.raises(BuildError, match="link/x.m.*leaves the upstream folder"):
+        stage.apply_series(up, series)
+    assert list(outside.iterdir()) == []
+
+
+def test_a_replacement_source_that_is_a_symlink_is_refused_and_nothing_is_changed(tmp_path):
+    up, series = make(tmp_path)
+    real = tmp_path / "elsewhere.m"
+    real.write_bytes(b"fresh")  # right bytes and right hash: only the symlink guard can stop it
+    (series / "files" / "added.m").unlink()
+    (series / "files" / "added.m").symlink_to(real)
+    before = snapshot(up)
+    with pytest.raises(BuildError, match="added.m.*replacement file is missing"):
+        stage.apply_series(up, series)
+    assert snapshot(up) == before
+
+
+def _load_make_patches():
+    import importlib.util
+    path = Path(__file__).resolve().parents[1] / "scripts" / "make_patches.py"
+    spec = importlib.util.spec_from_file_location("make_patches", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_make_patches_then_apply_series_rebuilds_mine_byte_for_byte_and_is_deterministic(tmp_path):
+    make_patches = _load_make_patches()
+    up, mine, out = tmp_path / "up", tmp_path / "mine", tmp_path / "out"
+    (up / "sub").mkdir(parents=True)
+    (mine / "sub").mkdir(parents=True)
+    (up / ".git").mkdir()
+    (up / ".git" / "HEAD").write_bytes(b"ref")  # must be ignored
+    files_up = {
+        "same.m": b"unchanged\r\n",
+        "sub/crlf.m": b"a\nb\n",
+        "sub/latin.m": b"caf\xe9 old\n",
+        "only_upstream.txt": b"bye\n",
+    }
+    files_mine = {
+        "same.m": b"unchanged\r\n",
+        "sub/crlf.m": b"a\r\nb\r\nc\r\n",
+        "sub/latin.m": b"caf\xe9 new\n",
+        "only_mine.m": b"hello\n",
+    }
+    for root, files in ((up, files_up), (mine, files_mine)):
+        for rel, data in files.items():
+            (root / rel).write_bytes(data)
+    make_patches.main(str(up), "t", mine=mine, out=out)
+    ops = {line.split("\t")[1]: line.split("\t")[0] for line in (out / "t" / "series").read_text().splitlines()}
+    assert ops == {"sub/crlf.m": "replace", "sub/latin.m": "replace", "only_mine.m": "add", "only_upstream.txt": "delete"}
+    first = snapshot(out)
+    make_patches.main(str(up), "t", mine=mine, out=out)
+    assert snapshot(out) == first
+
+    copy = tmp_path / "copy"
+    shutil.copytree(up, copy, ignore=shutil.ignore_patterns(".git"))
+    stage.apply_series(copy, out / "t")
+    assert snapshot(copy) == snapshot(mine) == files_mine
+
+
+def test_make_patches_refuses_an_empty_upstream_and_leaves_the_old_series_alone(tmp_path):
+    make_patches = _load_make_patches()
+    (tmp_path / "up").mkdir()
+    (tmp_path / "mine").mkdir()
+    (tmp_path / "mine" / "a.m").write_bytes(b"x")
+    (tmp_path / "out" / "t").mkdir(parents=True)
+    (tmp_path / "out" / "t" / "series").write_text("keep\n")
+    with pytest.raises(SystemExit):
+        make_patches.main(str(tmp_path / "up"), "t", mine=tmp_path / "mine", out=tmp_path / "out")
+    assert (tmp_path / "out" / "t" / "series").read_text() == "keep\n"
+
+
+def test_make_patches_warns_when_only_the_executable_bit_differs_even_if_bytes_differ(tmp_path, capsys):
+    make_patches = _load_make_patches()
+    up, mine = tmp_path / "up", tmp_path / "mine"
+    up.mkdir()
+    mine.mkdir()
+    (up / "run.m").write_bytes(b"old")
+    (mine / "run.m").write_bytes(b"new")
+    (mine / "run.m").chmod(0o755)
+    make_patches.main(str(up), "t", mine=mine, out=tmp_path / "out")
+    assert "run.m" in capsys.readouterr().err
 
 
 @pytest.mark.network
