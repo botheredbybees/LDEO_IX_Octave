@@ -1,0 +1,149 @@
+from pathlib import Path
+
+import pytest
+
+from ldeo_ix_octave import build
+from ldeo_ix_octave.errors import BuildError
+
+
+def ctx(tmp_path, image_yaml=None):
+    c = tmp_path / "ctx"
+    (c / "ldeo_ix").mkdir(parents=True)
+    (c / "Dockerfile").write_text("FROM x\n")
+    (c / "image.yaml").write_text(image_yaml or "series: ix15\nupstream:\n  repo: https://example/ldeo\n  ref: abc123\n")
+    return c
+
+
+def test_settings_come_from_image_yaml(tmp_path):
+    s = build.load_image_settings(ctx(tmp_path))
+    assert (s.series, s.repo, s.ref, s.tag) == ("ix15", "https://example/ldeo", "abc123", "ldeo-ix-octave:ix15")
+
+
+def test_a_bad_image_yaml_is_refused(tmp_path):
+    with pytest.raises(BuildError):
+        build.load_image_settings(ctx(tmp_path, "series: ix15\n"))
+
+
+def test_the_build_argv_passes_the_upstream_as_build_args(tmp_path):
+    c = ctx(tmp_path)
+    s = build.load_image_settings(c)
+    argv = build.build_argv("docker", c, s.tag, s)
+    assert argv[:2] == ["docker", "build"] and argv[argv.index("-t") + 1] == "ldeo-ix-octave:ix15"
+    assert "LDEO_IX_UPSTREAM_REF=abc123" in argv and "LDEO_IX_SERIES=ix15" in argv and argv[-1] == str(c)
+
+
+def test_find_context_refuses_a_folder_that_is_not_the_repository(tmp_path):
+    with pytest.raises(BuildError, match="clone"):
+        build.find_context(tmp_path)
+    assert build.find_context(ctx(tmp_path)) == tmp_path / "ctx"
+
+
+def test_the_repository_itself_is_a_valid_context():
+    assert (build.find_context() / "Dockerfile").is_file()
+
+
+# stage_context: the copy leaves out the big folders, swaps ldeo_ix/ for patched upstream, and refuses what does not apply
+import hashlib
+import subprocess
+
+
+def _h(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def staging_ctx(tmp_path):
+    c = ctx(tmp_path)
+    (c / "ldeo_ix" / "mine.m").write_text("local copy")
+    for junk in ("nuyina_data", "test_data", ".venv312", "results", ".git", ".superpowers"):
+        (c / junk).mkdir()
+        (c / junk / "big.bin").write_text("x")
+    (c / "src").mkdir()
+    (c / "src" / "keep.py").write_text("keep")
+    (c / "patches" / "ix15" / "files").mkdir(parents=True)
+    (c / "patches" / "ix15" / "files" / "a.m").write_bytes(b"patched")
+    (c / "patches" / "ix15" / "series").write_text(f"replace\ta.m\t{_h(b'upstream')}\t{_h(b'patched')}\n")
+    return c
+
+
+def fake_git(content=b"upstream", fail=None):
+    calls = []
+
+    def run(argv, **kw):
+        calls.append(argv)
+        if fail and fail in argv:
+            return subprocess.CompletedProcess(argv, 128, "", "fatal: no such ref")
+        if "clone" in argv:
+            dest = Path(argv[-1])
+            (dest / ".git" / "objects").mkdir(parents=True)
+            (dest / "a.m").write_bytes(content)
+        return subprocess.CompletedProcess(argv, 0, "", "")
+    run.calls = calls
+    return run
+
+
+def test_stage_context_copies_without_the_big_folders_and_patches_upstream(tmp_path):
+    c = staging_ctx(tmp_path)
+    work = tmp_path / "work"
+    work.mkdir()
+    s = build.load_image_settings(c)
+    staged = build.stage_context(c, s, work, runner=fake_git())
+    assert (staged / "ldeo_ix" / "a.m").read_bytes() == b"patched"
+    assert not (staged / "ldeo_ix" / "mine.m").exists() and not (staged / "ldeo_ix" / ".git").exists()
+    assert (staged / "src" / "keep.py").read_text() == "keep" and (staged / "Dockerfile").is_file()
+    for junk in ("nuyina_data", "test_data", ".venv312", "results", ".git", ".superpowers"):
+        assert not (staged / junk).exists(), junk
+    assert not (work / "upstream").exists()                   # moved into the staged context, nothing left behind
+    assert (c / "ldeo_ix" / "mine.m").read_text() == "local copy"   # the source clone is untouched
+
+
+def test_stage_context_refuses_when_the_patches_do_not_apply(tmp_path):
+    c = staging_ctx(tmp_path)
+    s = build.load_image_settings(c)
+    with pytest.raises(BuildError, match="do not apply"):
+        build.stage_context(c, s, tmp_path, runner=fake_git(content=b"older upstream"))
+
+
+def test_stage_context_refuses_when_the_ref_cannot_be_fetched(tmp_path):
+    c = staging_ctx(tmp_path)
+    s = build.load_image_settings(c)
+    with pytest.raises(BuildError, match="could not fetch"):
+        build.stage_context(c, s, tmp_path, runner=fake_git(fail="abc123"))
+
+
+def test_stage_context_refuses_a_series_with_no_patches(tmp_path):
+    c = staging_ctx(tmp_path)
+    s = build.ImageSettings("ix99", "https://example/ldeo", "abc123")
+    with pytest.raises(BuildError, match="no patch series"):
+        build.stage_context(c, s, tmp_path, runner=fake_git())
+
+
+@pytest.mark.parametrize("series,repo,ref", [("../x", "r", "a"), ("ix15", "-oupload-pack=x", "a"), ("ix15", "r", "--help"), ("ix15", "r", "a b"), ("ix15", "r", "")])
+def test_settings_that_could_act_as_options_or_paths_are_refused(series, repo, ref):
+    with pytest.raises(BuildError):
+        build.ImageSettings(series, repo, ref)
+
+
+class FakeDocker:
+    exe = "docker"
+
+    def __init__(self, problem=None):
+        self.problem, self.calls = problem, []
+
+    def available(self):
+        return self.problem
+
+    def call(self, argv):
+        self.calls.append(argv)
+        return 0
+
+
+def test_cli_build_calls_docker_build_and_reports_a_missing_docker(tmp_path, capsys):
+    from ldeo_ix_octave import cli
+    c = ctx(tmp_path)
+    fake = FakeDocker()
+    assert cli.main(["build", "--context", str(c), "--tag", "t:1"], docker=fake) == 0
+    assert fake.calls[0][:4] == ["docker", "build", "-t", "t:1"] and fake.calls[0][-1] == str(c)
+    down = FakeDocker("the 'docker' command was not found; install Docker")
+    assert cli.main(["build", "--context", str(c)], docker=down) == 2 and not down.calls
+    assert "install Docker" in capsys.readouterr().err
+    assert cli.main(["build", "--context", str(tmp_path)], docker=fake) == 2

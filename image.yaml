@@ -1,0 +1,5 @@
+# The upstream LDEO_IX the image is built from, and the patch series (patches/<series>/) that makes it run under Octave.
+series: ix15
+upstream:
+  repo: https://github.com/athurnherr/LDEO_IX
+  ref: ecfda32c8760d017cb17803db884d62f965c07ac

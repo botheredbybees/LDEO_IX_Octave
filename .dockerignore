@@ -5,3 +5,12 @@ CHANGES.md
 NOTICE.md
 LICENSE
 examples/
+test_data/
+nuyina_data/
+.venv*/
+results/
+**/__pycache__/
+.pytest_cache/
+.superpowers/
+*.egg-info/
+docs/

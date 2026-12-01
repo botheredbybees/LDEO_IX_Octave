@@ -40,6 +40,21 @@ RUN pip3 install --no-cache-dir --break-system-packages -r /opt/magdec/requireme
 COPY magdec/magdec.py /usr/local/bin/magdec
 RUN chmod +x /usr/local/bin/magdec
 
+# ldeo-ix command support: the upstream this image was built from, the patch list, and the in-image entrypoint.
+ARG LDEO_IX_UPSTREAM_REPO=https://github.com/athurnherr/LDEO_IX
+ARG LDEO_IX_UPSTREAM_REF=ecfda32c8760d017cb17803db884d62f965c07ac
+ARG LDEO_IX_SERIES=ix15
+ENV LDEO_IX_UPSTREAM_REPO=${LDEO_IX_UPSTREAM_REPO} \
+    LDEO_IX_UPSTREAM_REF=${LDEO_IX_UPSTREAM_REF} \
+    LDEO_IX_SERIES=${LDEO_IX_SERIES}
+LABEL ldeo-ix.upstream.repo=${LDEO_IX_UPSTREAM_REPO} \
+      ldeo-ix.upstream.ref=${LDEO_IX_UPSTREAM_REF} \
+      ldeo-ix.series=${LDEO_IX_SERIES}
+COPY src/ldeo_ix_octave/ /opt/ldeo_ix_octave/
+COPY patches/${LDEO_IX_SERIES}/series /opt/patches/series
+RUN printf '#!/bin/sh\nexec python3 -m ldeo_ix_octave.image_run "$@"\n' > /usr/local/bin/ldeo-ix-run \
+    && chmod +x /usr/local/bin/ldeo-ix-run
+
 EXPOSE 8080
 
 # Mount your cruise/cast directory (containing set_cast_params.m and the

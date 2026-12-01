@@ -1,0 +1,85 @@
+"""Find the repository clone, read image.yaml, and build the image."""
+from __future__ import annotations
+
+import os
+import re
+import shutil
+import subprocess
+from dataclasses import dataclass
+from pathlib import Path
+
+import yaml
+
+from ldeo_ix_octave import stage
+from ldeo_ix_octave.errors import BuildError
+
+_SKIP = shutil.ignore_patterns(".git", ".venv*", "test_data", "nuyina_data", "results", "__pycache__", "*.egg-info", ".pytest_cache", ".superpowers")
+_SERIES = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
+
+
+@dataclass(frozen=True)
+class ImageSettings:
+    series: str
+    repo: str
+    ref: str
+
+    def __post_init__(self):
+        # series becomes a path (patches/<series>/) and a tag; repo and ref reach git and docker as arguments
+        if not _SERIES.fullmatch(self.series):
+            raise BuildError(f"the series {self.series!r} must be a plain name such as ix15")
+        for what, value in (("repo", self.repo), ("ref", self.ref)):
+            if not value or value.startswith("-") or any(c.isspace() or ord(c) < 32 for c in value):
+                raise BuildError(f"the upstream {what} {value!r} is empty, starts with '-' or contains whitespace")
+
+    @property
+    def tag(self) -> str:
+        return f"ldeo-ix-octave:{self.series}"
+
+
+def load_image_settings(context) -> ImageSettings:
+    path = Path(context) / "image.yaml"
+    try:
+        doc = yaml.safe_load(path.read_text(encoding="utf-8"))
+        upstream = doc["upstream"]
+        return ImageSettings(str(doc["series"]), str(upstream["repo"]), str(upstream["ref"]))
+    except (OSError, KeyError, TypeError, yaml.YAMLError) as exc:
+        raise BuildError(f"{path} must give series: and upstream: {{repo:, ref:}} ({exc})") from exc
+
+
+def find_context(explicit=None) -> Path:
+    candidates = [Path(explicit)] if explicit else [Path.cwd(), Path(__file__).resolve().parents[2]]
+    for candidate in candidates:
+        if (candidate / "Dockerfile").is_file() and (candidate / "ldeo_ix").is_dir():
+            return candidate
+    raise BuildError("ldeo-ix build needs the repository clone (the folder with the Dockerfile and ldeo_ix/): "
+                     "run it from the clone, or pass --context PATH")
+
+
+def build_argv(exe, context, tag, settings) -> list:
+    return [exe, "build", "-t", tag,
+            "--build-arg", f"LDEO_IX_UPSTREAM_REPO={settings.repo}",
+            "--build-arg", f"LDEO_IX_UPSTREAM_REF={settings.ref}",
+            "--build-arg", f"LDEO_IX_SERIES={settings.series}",
+            str(context)]
+
+
+def stage_context(context, settings, workdir, runner=subprocess.run) -> Path:
+    """Copy the context and replace ldeo_ix/ with upstream at settings.ref plus the patch series; refuse if it does not apply."""
+    context, workdir = Path(context), Path(workdir)
+    series_dir = context / "patches" / settings.series
+    if not (series_dir / "series").is_file():
+        raise BuildError(f"there is no patch series for {settings.series!r} (patches/{settings.series}/series)")
+    staged = workdir / "context"
+    shutil.copytree(context, staged, ignore=_SKIP, symlinks=True)
+    shutil.rmtree(staged / "ldeo_ix", ignore_errors=True)
+    clone = workdir / "upstream"
+    env = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}          # a private or wrong repo must fail, not wait for a password
+    for argv in (["git", "clone", "--quiet", "--", settings.repo, str(clone)],
+                 ["git", "-C", str(clone), "checkout", "--quiet", "--detach", settings.ref]):
+        done = runner(argv, capture_output=True, text=True, env=env, stdin=subprocess.DEVNULL)
+        if done.returncode != 0:
+            raise BuildError(f"could not fetch {settings.repo} at {settings.ref}: {(done.stderr or '').strip()[-200:]}")
+    shutil.rmtree(clone / ".git")
+    stage.apply_series(clone, series_dir)
+    shutil.move(str(clone), str(staged / "ldeo_ix"))
+    return staged
