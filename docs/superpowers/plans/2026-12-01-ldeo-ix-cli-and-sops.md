@@ -18,9 +18,9 @@
 - Exit codes: `0` all good, `1` one or more casts failed, `2` the configuration or an input is wrong (nothing was run).
 - Every file access in the image resolves its path under the mount root (`webapp.paths.resolve_within`).
 - `drot` is refused in `cruise.yaml` (declination is computed in `process_cast` step 3).
-- `$TMPDIR` in the commands below is any scratch folder outside the repository (in a Claude session, the session scratchpad). Nothing from it is committed.
+- `$TMPDIR` in the commands below is any scratch folder outside the repository. Nothing from it is committed.
 - Python tests: `.venv312/bin/python -m pytest tests -q` from the repo root. Tests marked `docker` or `network` are skipped by default.
-- No AI-authorship trailer on any commit pushed to a shared remote; the GitHub repo is public. **Do not push, tag, or publish an image or release asset without Peter's explicit go-ahead.** Commit locally only.
+- Commit messages are plain; do not push, tag or publish without the owner's go-ahead.
 - Ship work: none. This plan changes no ship host.
 
 ## Decisions made while planning (spec changes, applied in Task 1)
@@ -901,7 +901,7 @@ def time_span(path):
 
 - [ ] **Step 5: Sanity-check on a real file (read only)**
 
-Run: `.venv312/bin/python -c "from ldeo_ix_octave import pd0; print(pd0.time_span('/home/bbb/sourcecode/Nuyina/LADCP/test_data/2015_P16N/003DL000.000'))"`
+Run: `.venv312/bin/python -c "from ldeo_ix_octave import pd0; print(pd0.time_span('<the sister LADCP project>/test_data/2015_P16N/003DL000.000'))"`
 Expected: a first and last ensemble time on 2015-04-11 about three hours apart (the cast is about 3.1 h long). If not, fix the clock offsets before continuing. (Also try `nuyina_data/202324050_006/ladcp/2324050_006_down_ladcp.000`: first and last should bracket the profile start `08:14:39` and end `08:41:49` in that cast's `.txt`.)
 
 - [ ] **Step 6: Commit**
