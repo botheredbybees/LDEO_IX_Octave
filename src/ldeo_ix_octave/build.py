@@ -74,7 +74,7 @@ def stage_context(context, settings, workdir, runner=subprocess.run) -> Path:
     shutil.rmtree(staged / "ldeo_ix", ignore_errors=True)
     clone = workdir / "upstream"
     env = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}          # a private or wrong repo must fail, not wait for a password
-    for argv in (["git", "clone", "--quiet", "--", settings.repo, str(clone)],
+    for argv in (["git", "-c", "core.autocrlf=false", "clone", "--quiet", "--", settings.repo, str(clone)],
                  ["git", "-C", str(clone), "checkout", "--quiet", "--detach", settings.ref]):
         try:
             done = runner(argv, capture_output=True, text=True, env=env, stdin=subprocess.DEVNULL)

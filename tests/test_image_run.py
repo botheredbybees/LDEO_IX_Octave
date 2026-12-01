@@ -371,7 +371,7 @@ def test_hex_and_contour_variants_go_through_the_converters(mounts, monkeypatch)
 
     def fake_sadcp(contour_dir, data_root):
         seen["sadcp"] = (contour_dir, data_root)
-        return "sadcp_convert/x.mat"
+        return "sadcp_convert/x.SADCP.mat"
 
     monkeypatch.setattr(quick_convert, "convert", fake_ctd)
     monkeypatch.setattr(sadcp_convert, "convert", fake_sadcp)
@@ -379,7 +379,7 @@ def test_hex_and_contour_variants_go_through_the_converters(mounts, monkeypatch)
     text = image_run.prepare(job_for(cruise, cruise.casts[0]), data)
     assert seen["ctd"] == (root.resolve() / "ctd" / "4.hex", root.resolve() / "ctd" / "4.XMLCON", data)
     assert seen["sadcp"] == (root.resolve() / "codas" / "contour", data)
-    assert "f.ctd = 'quick_convert/4.UNVALIDATED_QUICKCONVERT.cnv';" in text and "f.sadcp = 'sadcp_convert/x.mat';" in text
+    assert "f.ctd = 'quick_convert/4.UNVALIDATED_QUICKCONVERT.cnv';" in text and "f.sadcp = 'sadcp_convert/x.SADCP.mat';" in text
 
 
 def test_the_sadcp_mat_variant_writes_the_mount_resolved_path(mounts):

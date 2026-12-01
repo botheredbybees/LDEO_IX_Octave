@@ -2,6 +2,8 @@ import math
 import re
 
 from webapp import config
+from webapp.quick_convert import QUICKCONVERT_SUFFIX
+from webapp.sadcp_convert import SADCP_CONVERT_SUFFIX
 from webapp.models import CastEntry, CruiseSession
 
 
@@ -31,7 +33,10 @@ def _render_cast_body(cast: CastEntry) -> list:
     add("p.ladcp_cast", cast.ladcp_cast)
     add("p.name", _quote(cast.cast_name))
 
-    add("f.ctd", _quote(cast.ctd))
+    # a CTD file the form converted itself is already relative to the data folder; one picked with Browse is relative to the
+    # CTD mount and, like the LADCP and navigation files, must be written with the mount in front (otherwise LDEO_IX does not
+    # find it, logs "LOADCTD can not find ..." and carries on without CTD data)
+    add("f.ctd", _quote(cast.ctd) if cast.ctd.endswith(QUICKCONVERT_SUFFIX) else _mount_quote("ctd", cast.ctd))
     add("f.nav", _mount_quote("nav", cast.nav))
     add("f.ctd_header_lines", cast.ctd_header_lines)
     add("f.ctd_fields_per_line", cast.ctd_fields_per_line)
@@ -51,7 +56,7 @@ def _render_cast_body(cast: CastEntry) -> list:
     add("p.nav_error", cast.nav_error)
 
     if cast.sadcp:
-        add("f.sadcp", _quote(cast.sadcp))
+        add("f.sadcp", _quote(cast.sadcp) if cast.sadcp.endswith(SADCP_CONVERT_SUFFIX) else _mount_quote("sadcp", cast.sadcp))
 
     add("p.drot", cast.drot)
     add("p.lat", cast.lat)

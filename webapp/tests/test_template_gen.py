@@ -110,7 +110,24 @@ def test_includes_sadcp_line_when_set():
 
     output = template_gen.render_set_cast_params(session)
 
-    assert "f.sadcp = 'data/sadcp/003.mat';" in output
+    # picked with Browse: relative to the SADCP mount, so it is written with the mount in front (like the LADCP and nav files)
+    assert "f.sadcp = '/sadcp_data/data/sadcp/003.mat';" in output
+
+
+def test_a_converted_sadcp_file_stays_relative_to_the_data_folder():
+    cast = _p16n_cast003()
+    cast.sadcp = "sadcp_convert/x.SADCP.mat"
+    output = template_gen.render_set_cast_params(CruiseSession(casts=[cast]))
+    assert "f.sadcp = 'sadcp_convert/x.SADCP.mat';" in output
+
+
+def test_a_ctd_file_picked_with_browse_is_written_with_the_ctd_mount_but_a_quick_converted_one_is_not():
+    picked = _p16n_cast003()
+    picked.ctd = "ctd/003.2Hz"
+    assert "f.ctd = '/ctd_data/ctd/003.2Hz';" in template_gen.render_set_cast_params(CruiseSession(casts=[picked]))
+    converted = _p16n_cast003()
+    converted.ctd = "quick_convert/003.UNVALIDATED_QUICKCONVERT.cnv"
+    assert "f.ctd = 'quick_convert/003.UNVALIDATED_QUICKCONVERT.cnv';" in template_gen.render_set_cast_params(CruiseSession(casts=[converted]))
 
 
 def test_quotes_are_escaped_in_string_fields():

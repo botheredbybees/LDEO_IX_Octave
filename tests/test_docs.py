@@ -1,7 +1,6 @@
 import re
 from pathlib import Path
 
-import pytest
 
 from ldeo_ix_octave import cli
 
