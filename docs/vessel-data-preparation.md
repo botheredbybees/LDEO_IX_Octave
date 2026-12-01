@@ -19,7 +19,7 @@ my_cruise/
 
 The container sees the root folder read-only, so your inputs cannot be changed by a run. Results go to `results/<cast name>/`. The container runs as the user who called `ldeo-ix`, so the results belong to you, not to root.
 
-Folder paths containing a colon or a comma are refused, because Docker cannot mount them safely.
+A colon or a comma in the full path of the root folder or of a results folder is refused, because Docker cannot mount such a path safely.
 
 ## CTD
 
@@ -36,11 +36,17 @@ Either way, you also describe the columns, once under `defaults: ctd:` or per ca
 | `fields_per_line` | Columns in each data row. |
 | `time_field`, `pressure_field`, `temperature_field`, `salinity_field` | Which column holds each. |
 | `badvals` | The number the file uses for missing data. Sea-Bird files often use `-9e99`; in YAML it must be written `-9.0e+99` (with the dot), or it is read as text and refused. |
-| `time_base` | `0`: the time column is elapsed seconds since `time.start`. `1`: the time column is the day of the year. Other values are not interpreted by this package. |
+| `time_base` | `0`: the time column is elapsed seconds since `time.start`, which must therefore be the instant the file's time column counts from (for a Sea-Bird `.hex` file see "`time.start` for hex input" in [quickstart.md](quickstart.md)). `1`: the time column is the day of the year. Other values are not interpreted by this package. |
 
 If you do not know the column numbers, run `ldeo-ix form`: the web form previews your file and lets you pick the columns, and you can copy the numbers into `cruise.yaml`.
 
-For the converter in the image, the Nuyina file had its header end at line 283 (`header_lines: 283`), 19 columns, time in column 11, pressure in 2, temperature in 3 and salinity in 5. Those numbers belong to that CTD's configuration. Yours will differ: read them from the converted file in `results/<cast>/quick_convert/` after a first run.
+For the converter in the image, the Nuyina file had its header end at line 283 (`header_lines: 283`), 19 columns, time in column 11, pressure in 2, temperature in 3 and salinity in 5. Those numbers belong to that CTD's configuration. Yours will differ: they are one instrument's output, not defaults. Read them from the converted file in `results/<cast>/quick_convert/` after a first run, with
+
+```bash
+grep -n '^# name\|^\*END\*' results/<cast>/quick_convert/<name>.UNVALIDATED_QUICKCONVERT.cnv
+```
+
+The `# name N = ...` lines list the columns counting from 0, so the column number to give is N + 1 (`# name 10 = timeS` is `time_field: 11`; `prDM` at name 1 is `pressure_field: 2`; `t090C` at name 2 is `temperature_field: 3`; `sal00` at name 4 is `salinity_field: 5`). The number of `# name` lines is `fields_per_line` (19 for that file) and the line number of `*END*` is `header_lines` (283 for that file). A first run needs a guess for these numbers; the conversion happens before LDEO_IX reads the columns, so the converted file is there to read even if the run then fails.
 
 ## Navigation: the part you build yourself
 
@@ -56,7 +62,7 @@ This is different for every organisation. The package needs your navigation as a
 - You name the columns under `defaults: nav:` with `time_field`, `lat_field`, `lon_field`, and the table's `header_lines` (`0` for a table with no header) and `fields_per_line` (`3` above).
 - `ldeo-ix check` reads the whole table. It refuses rows that are not all numbers or are out of range, a table with fewer than two good fixes, and a table that does not cover `0` to the cast duration (with one second of slack). It only tests coverage when `time_base` is `0`.
 
-**Keep the table to the cast, not the day.** LDEO_IX computes the magnetic declination from the median position of the whole table it is given. A table that covers a day, or a long transit, can pull the declination away from the cast's real position. `ldeo-ix check` warns when the table spans more than the cast plus four hours on either side. A table that covers the cast plus an hour or two on each side is about right. A cast that straddles midnight needs both days' fixes in the table.
+**Keep the table to the cast, not the day.** LDEO_IX computes the magnetic declination from the median position of the whole table it is given. A table that covers a day, or a long transit, can pull the declination away from the cast's real position. `ldeo-ix check` warns when the table's total span is longer than the cast duration plus eight hours. A table that covers the cast plus an hour or two on each side is about right. A cast that straddles midnight needs both days' fixes in the table.
 
 Whatever your vessel's navigation log looks like (NMEA sentences, a CSV export, a proprietary logger dump), you need a small script that reads it and writes this table. `scripts/gngga_to_navtable.py` is AAD's converter for its own GPS (GGA) export. It is a complete example of the shape of such a converter and is described in [docs/adapters.md](adapters.md). Its column names and input format are specific to AAD's pipeline; do not reuse it unless your data has exactly that shape.
 

@@ -8,13 +8,14 @@ from pathlib import Path
 UNREADABLE = "unreadable record"
 
 
-_OWN_WARNING = re.compile(r"\bWARNING\b")      # not "SHOW WARNINGS" (a step header) and not Octave's lower-case "warning:"
+_OWN_WARNING = re.compile(r"\bWARNING\b|^\s*Warning:")   # not "SHOW WARNINGS" (a step header) and not Octave's lower-case "warning:" at column 0
 
 
 def _warnings(results: Path, name: str):
-    """The number of LDEO_IX's own WARNING lines in the cast's log (the capitalised banner and `** WARNING` lines), or "" when
-    there is no readable log (a blank, not a false 0). Octave's lower-case `warning:` notices about the MATLAB code are not
-    counted: the example cast has about 9,000 of them and they say nothing about the cast."""
+    """The number of LDEO_IX's own warning lines in the cast's log (the capitalised `WARNING` banner lines, `** WARNING` lines and
+    mixed-case ` Warning: ...` lines), or "" when there is no readable log (a blank, not a false 0). A banner counts as two lines.
+    Octave's lower-case `warning:` notices about the MATLAB code are not counted: the example cast has about 9,000 of them and they
+    say nothing about the cast. A rough count of lines, not of distinct warnings."""
     log = results / "V7" / f"{name}.log"
     try:
         text = log.read_text(encoding="utf-8", errors="replace")

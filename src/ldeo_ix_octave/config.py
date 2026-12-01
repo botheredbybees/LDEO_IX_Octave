@@ -23,7 +23,7 @@ EXTRA_SETTINGS = {
     "zbottom": {"type": float, "ok": lambda v: math.isfinite(v) and v > 0,
                 "doc": "water depth at the cast position in metres, positive (p.zbottom); lets LDEO_IX check bottom-track"},
     "ctdmaxlag": {"type": int, "ok": lambda v: v > 0,
-                  "doc": "largest CTD/LADCP lag to search, in pings (p.ctdmaxlag); raise it when the lag exceeds the 150-scan default"},
+                  "doc": "largest CTD/LADCP lag to search, in pings (p.ctdmaxlag); raise it when the lag exceeds the 150-ping default"},
 }
 
 

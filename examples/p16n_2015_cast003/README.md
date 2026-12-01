@@ -47,7 +47,7 @@ ldeo-ix check -c p16n_2015_cast003/cruise.yaml
 ldeo-ix run   -c p16n_2015_cast003/cruise.yaml
 ```
 
-The run takes about 3.5 minutes. The results are in `p16n_2015_cast003/results/003/` (`V7/003.lad` is the profile, `provenance.json` the record of the run). `MANIFEST.sha256` in the unpacked folder lists the SHA-256 of every input file.
+The run takes about 4 to 5 minutes on a laptop (213 s and 267 s were measured). The results are in `p16n_2015_cast003/results/003/` (`V7/003.lad` is the profile, `provenance.json` the record of the run). `MANIFEST.sha256` in the unpacked folder lists the SHA-256 of every input file.
 
 The data tarball is not in the repository. SHA-256 of the 0.1.0 tarball: `6444488ba2b12168328f24f1e3400ffe8af4ae5fa4e875978c09bcecb42ce481`. `scripts/make_example.sh` builds it reproducibly (sorted names, fixed times and owners, no gzip timestamp; checked with GNU tar 1.35 and gzip 1.12), so the same inputs give the same tarball. This SHA identifies the published tarball; `MANIFEST.sha256` inside it is the per-file check.
 

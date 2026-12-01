@@ -12,20 +12,32 @@ SOPS = sorted((ROOT / "docs" / "sops").glob("*.md"))
 HEADINGS = ["## Who does this", "## When", "## What done looks like", "## Before you start", "## Steps", "## If something goes wrong", "## Related"]
 
 
+# `ldeo-ix <command> ...` anywhere in a document, inline or in a fenced block: the command, and the rest of the same line up to a closing backtick.
+COMMAND = re.compile(r"ldeo-ix ([\w-]+)([^\n`]*)")
+FLAG = re.compile(r"(?<![\w-])(--?[A-Za-z][\w-]*)")
+
+
+def _subparsers():
+    return cli._parser()._subparsers._group_actions[0].choices
+
+
 def test_every_ldeo_ix_command_in_the_docs_exists():
     for doc in DOCS:
-        for match in re.finditer(r"`ldeo-ix (\w[\w-]*)", doc.read_text(encoding="utf-8")):
+        for match in COMMAND.finditer(doc.read_text(encoding="utf-8")):
             assert match.group(1) in cli.COMMANDS, f"{doc.name}: unknown command ldeo-ix {match.group(1)}"
 
 
-def test_every_documented_flag_exists():
-    parser_text = " ".join(a for p in cli._parser()._subparsers._group_actions[0].choices.values() for act in p._actions for a in act.option_strings)
+def test_every_documented_flag_exists_in_that_subcommand():
+    subs = _subparsers()
     for doc in DOCS:
-        for flag in re.findall(r"`ldeo-ix [^`]*?(--[a-z][a-z-]+)", doc.read_text(encoding="utf-8")):
-            assert flag in parser_text, f"{doc.name}: unknown flag {flag}"
+        for match in COMMAND.finditer(doc.read_text(encoding="utf-8")):
+            command, rest = match.group(1), match.group(2)
+            options = {o for act in subs[command]._actions for o in act.option_strings}
+            for flag in FLAG.findall(rest):
+                assert flag in options, f"{doc.name}: ldeo-ix {command} has no flag {flag}"
 
 
-@pytest.mark.xfail(strict=False, reason="SOPs are written in Tasks 13 and 14")
+@pytest.mark.xfail(strict=True, reason="SOPs are written in Tasks 13 and 14; Task 14 removes this marker")
 def test_each_sop_has_the_standard_headings_in_order():
     assert len(SOPS) >= 13, "the index (README.md) and twelve SOPs"
     for sop in SOPS:

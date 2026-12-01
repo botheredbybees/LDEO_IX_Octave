@@ -29,7 +29,7 @@ image ldeo-ix-octave:ix15 sha256:8e02ab8c6ce5 upstream ecfda32 series ix15
 
 ## The example in full
 
-The example is station 3 of GO-SHIP cruise P16N 2015 (11 April 2015, about 4300 m of water). Its [README](../examples/p16n_2015_cast003/README.md) says where each file comes from and what was derived. The data are a tarball with the SHA-256 given in the README; unpack it and go into the folder:
+The example is station 3 of GO-SHIP cruise P16N 2015 (11 April 2015, about 4300 m of water). Its [README](../examples/p16n_2015_cast003/README.md) says where each file comes from and what was derived. The data are a tarball with the SHA-256 given in the README. It is meant to be a release asset of version 0.1.0; until that release publishes it, building it takes extra steps (get the four public files, `pip install numpy`, run the example's `prepare_ctd.py`, then `scripts/make_example.sh`, which needs GNU tar and gzip: on macOS install `gnu-tar` first). The [README](../README.md#five-minute-example) lists them in order, and no download address is given because none exists yet. With the tarball in hand, unpack it and go into the folder:
 
 ```bash
 tar -xzf p16n_2015_cast003.tar.gz
@@ -41,7 +41,7 @@ ls
 cruise.yaml  ctd  ladcp  MANIFEST.sha256  reference_ldeo
 ```
 
-`ladcp/` holds the two PD0 files (`003DL000.000`, the down-looker, and `003UL000.000`, the up-looker), `ctd/` holds `003.2Hz`, the CTD and navigation in one ASCII file, and `reference_ldeo/` holds LDEO's own solution for comparison. `MANIFEST.sha256` lists the SHA-256 of every input file; `sha256sum -c MANIFEST.sha256` checks them.
+`ladcp/` holds the two PD0 files (`003DL000.000`, the down-looker, and `003UL000.000`, the up-looker), `ctd/` holds `003.2Hz`, the CTD and navigation in one ASCII file, and `reference_ldeo/` holds LDEO's own solution for comparison. `MANIFEST.sha256` lists the SHA-256 of every input file; `sha256sum -c MANIFEST.sha256` checks them (on macOS, `shasum -a 256 -c MANIFEST.sha256`).
 
 ### 1. Check
 
@@ -63,7 +63,7 @@ checked 1 cast(s): 0 error(s), 2 warning(s)
 ldeo-ix run
 ```
 
-`ldeo-ix run` repeats the check and refuses to start if there is an error. Then it starts one container for each cast and shows everything Octave prints, about 28,000 lines (the same text goes to `results/003/run.log`). It took 267 seconds on the machine used for this page. The run ends with:
+`ldeo-ix run` repeats the check and refuses to start if there is an error. Then it starts one container for each cast and shows everything Octave prints, about 28,000 lines (the same text goes to `results/003/run.log`). It takes about 4 to 5 minutes on a laptop (267 seconds were measured for this page; the example's README quotes a similar figure). The run ends with:
 
 ```
 == cast 3 (003) ==
@@ -77,7 +77,11 @@ Each of the 17 steps of LDEO_IX's `process_cast` announces itself with a line li
 ################ [003] step 1: LOAD LADCP DATA #######################
 ```
 
-The exit code is 0 when every cast was processed and 1 when any cast failed. A failed cast does not stop the others. If a cast failed, the line reads `-- cast 3: FAILED (exit 1); see <folder>/run.log`.
+The exit code is 0 when every cast was processed and 1 when any cast failed. A failed cast does not stop the others. If a cast failed, its line reads like this (the path is the results folder of your cast, and the time is how long it ran):
+
+```
+-- cast 3: FAILED (exit 1); see /home/me/p16n_2015_cast003/results/003/run.log in 31 s
+```
 
 To process only some stations, add `--cast 3` (repeat it for several).
 
@@ -89,10 +93,10 @@ ldeo-ix report
 
 ```
 cast  stn  status  finished (UTC)        warnings  image         upstream
-003   3    ok      2026-12-01T02:12:38Z  3         8e02ab8c6ce5  ecfda32
+003   3    ok      2026-12-01T02:12:38Z  4         8e02ab8c6ce5  ecfda32
 ```
 
-The table reads each cast's `provenance.json` and needs no Docker. `status` is `ok`, `not run`, `FAILED (exit N)`, `FAILED (not started)`, `FAILED (no output)`, `interrupted`, or `unreadable record`. `image` is the first 12 characters of the image id that processed the cast, and `upstream` the first 7 of the upstream LDEO_IX commit. `warnings` counts the lines of the cast's log that contain the capitalised word `WARNING` (LDEO_IX's own warnings; Octave's lower-case `warning:` notices are not counted); read [products.md](products.md) before you rely on it.
+The table reads each cast's `provenance.json` and needs no Docker. `status` is `ok`, `not run`, `FAILED (exit N)`, `FAILED (not started)`, `FAILED (no output)`, `interrupted`, or `unreadable record`. `image` is the first 12 characters of the image id that processed the cast, and `upstream` the first 7 of the upstream LDEO_IX commit. `warnings` counts the lines of the cast's log that LDEO_IX marked as its own warnings (lines with the capitalised word `WARNING`, where a banner is two lines, and lines starting `Warning:`). Octave's own lower-case `warning:` notices (about 9,000 for this cast) are not counted. It is a rough count of warning lines, not of distinct warnings: this cast has two warnings, which give 4 lines. Read [products.md](products.md) before you rely on it.
 
 ### 4. Look at what you got
 
@@ -127,7 +131,11 @@ If you only want to re-run the last steps, `--from-step K` restarts at step K fr
 ldeo-ix run --cast 3 --from-step 16
 ```
 
-This took 7 seconds here and ended with `-- cast 3: ok in 7 s`. Two things to know. The profile is the same, but the `Start_Time` line in the `.lad` header can change (here from `18: 0:45` to `17:36:23.313`, the cruise start instead of the profile start). And `provenance.json` is rewritten for the last attempt only: it records `from_step` and a `resumed_from` block with the summary of the run it resumed, so one record never describes more than the latest attempt.
+This took 7 seconds here and ended with `-- cast 3: ok in 7 s`. Three things to know.
+
+1. The profile is the same, but the `Start_Time` line in the `.lad` header can change (here from `18: 0:45` to `17:36:23.313`, which is the cast's `time.start`, the first CTD scan in this example, instead of the profile start).
+2. `provenance.json` is rewritten for the last attempt only: it records `from_step` and a `resumed_from` block with the summary of the run it resumed (the block is `null` when there was no usable earlier record), so one record never describes more than the latest attempt.
+3. **The log is overwritten too.** After `--from-step K`, `V7/<name>.log` and `run.log` cover only steps K to 17 (here 80 lines), and so does the `warnings` count of `ldeo-ix report` (it showed 0). Judge a cast from a full run, or keep a copy of the earlier log before you resume.
 
 ## Making your own `cruise.yaml`
 
@@ -155,7 +163,7 @@ defaults:                        # optional: column descriptions shared by all c
     lat_field: 2
     lon_field: 3
     time_base: 0
-    error: 30                    #   optional: navigation position error (default 30); the log's barotropic velocity error is 2 x error / cast duration
+    error: 30                    #   optional: navigation position error, default 30 (see the notes below)
 
 casts:                           # required: one entry per cast
   - station: 12                  # required: whole number, 0 or more; no two casts may share it
@@ -181,20 +189,22 @@ casts:                           # required: one entry per cast
       lon: 148.490637            #   -180 to 360
     extra:                       # optional: extra LDEO_IX settings
       zbottom: 640.8             #   water depth in metres, positive (p.zbottom)
-      ctdmaxlag: 300             #   largest CTD/LADCP lag to search, in scans (p.ctdmaxlag)
+      ctdmaxlag: 300             #   largest CTD/LADCP lag to search, in pings (p.ctdmaxlag)
 ```
 
 Notes on the keys:
 
-- **Paths** are relative to `root:`. An absolute path, a `..` or a control character in a path is refused. Folder names with a colon or a comma are refused because Docker cannot mount them safely.
+- **Paths** are relative to `root:`. An absolute path, a `..` or a control character in a path is refused. A colon or a comma in the full path of the root folder or of a results folder is refused, because Docker cannot mount such a path safely.
 - **Names** (`name:`) use letters, digits, `.`, `_` and `-`, and start with a letter or digit. Two names that differ only in case are refused (they would overwrite each other on macOS).
-- **Times** are ISO 8601 in UTC. `time.end` must be after `time.start`. `time.start` is also the zero of the elapsed-seconds columns in the CTD and navigation files when `time_base` is 0, so the file's first column counts from this instant.
-- **Navigation time** with `time_base: 0` is elapsed seconds from `time.start`, and may be negative. `ldeo-ix check` tests that the table covers `0` to the cast duration (with one second of slack) and warns if the table spans more than the cast plus four hours on either side. It does not test coverage when `time_base` is not 0.
+- **Times** are ISO 8601 in UTC. `time.end` must be after `time.start`. With `time_base: 0`, `time.start` is also the instant that the CTD file's time column and the navigation file's time column count from, so it must be that instant, not just "about when the cast started".
+- **`time.start` for hex input.** What I verified, on one instrument's output only: in a Sea-Bird `.hex` file the header line `* System UTC = Jun 17 2024 08:08:07` (in the converted `.cnv`, `# start_time = Jun 17 2024 08:08:07 [System UTC, first data scan.]`) gave exactly the `time.start` used for a Nuyina cast, and the log then reported a CTD-to-navigation time adjustment of only 3 seconds (`adjusting GPS time to CTD time (+3 seconds)`). In that converted file the time column (`timeS`, elapsed seconds) starts at 262.042 on the first data row, so the first data row is not at `time.start`. Read the line from your own file: `grep -a 'System UTC' file.hex` or `grep 'start_time' file.cnv`. Why a wrong value fails silently: with `time_base: 0`, `loadctd.m` adds `time.start` to the time column, then estimates a CTD-to-LADCP offset from when each reaches 90 % of its greatest depth and shifts the CTD time (and the navigation time) by it, without a warning. A wrong `time.start` is therefore partly absorbed rather than rejected, and `ldeo-ix check` does not look at the CTD time at all. What I could not establish is how large an error the offset estimate absorbs, or what other CTD software writes; check the log line above (it appears only when the CTD and navigation are different files) and the step 6 and 7 lines described in [products.md](products.md).
+- **Navigation time** with `time_base: 0` is elapsed seconds from `time.start`, and may be negative. `ldeo-ix check` tests that the table covers `0` to the cast duration (with one second of slack) and warns if the table's total span is longer than the cast duration plus eight hours. It does not test coverage when `time_base` is not 0.
+- **`nav.error`** (`error:` under `defaults.nav`, default 30): LDEO_IX divides twice this number by the profile duration in seconds to get the barotropic velocity error it prints, `2 x error / duration`. For the example, 2 x 30 / 11157 s gives the logged `Barotropic velocity error 0.0053778 [m/s]`, so the number is a distance in metres. Leave it at 30 unless you know your navigation's position error.
 - **`defaults:`** apply to every cast. A CTD column key set under a cast's own `ctd:` overrides the default for that cast. The navigation columns are set only in `defaults.nav`.
 - **`up:`** is optional: a cast with a down-looker only is processed.
 - **`skip_clock_check`**: the check compares each LADCP file's first and last ensemble times with the cast window. A file that does not overlap the window at all is an error (wrong file, or an instrument clock that is not UTC). Set `skip_clock_check: true` only when you know the clock was off; the error then becomes a warning.
 - **`zbottom` is not cosmetic.** On one Nuyina cast, setting `zbottom: 640.8` made the profile end at 620 m instead of 690 m (without it LDEO_IX estimated the bottom at 715.09 m), and it moved the velocities by up to 0.003 m/s at 0 to 100 m, 0.015 m/s at 100 to 300 m, 0.050 m/s at 300 to 500 m and 0.066 m/s at 500 to 620 m. The likely mechanism is the bottom-track constraint, but it was not tested. Set `zbottom` only when you know the water depth independently of the LADCP, and leave it out otherwise.
-- **`ctdmaxlag`** raises the largest lag LDEO_IX searches when matching the CTD to the LADCP; the default is 150 scans. Raise it when the CTD/LADCP lag is larger than that default.
+- **`ctdmaxlag`** raises the largest lag LDEO_IX searches when matching the CTD to the LADCP; the default is 150 pings. Raise it when the CTD/LADCP lag is larger than that default.
 - **`drot` is refused.** With real navigation, LDEO_IX computes the magnetic declination itself in `process_cast` step 3, and the LDEO_IX manual says it must be left to do so: setting it by hand changes the timing of a bottom-track quality test and gives a different, wrong solution. The package refuses `drot` at the top of a cast and inside `extra:`.
 - Any other key is refused with its name in the message; so is any `extra` setting other than the two above.
 
@@ -219,10 +229,10 @@ Every line starts with `error:` or `warning:`. Errors stop `ldeo-ix run` (exit c
 | `the navigation table ... has N row(s) that are not all-numeric or are out of range, the first at line L` | Remove the header (or set `header_lines`), and check that the table holds only numbers, with latitude from -90 to 90. |
 | `the navigation table ... needs at least two good fixes` | The table is empty or almost. |
 | `navigation covers 0 to 12799 s from time.start but the cast needs 0 to 19999 s` | The table is too short, or its elapsed seconds are counted from a different instant than `time.start`. Rebuild it with the same start time as in `cruise.yaml`. |
-| `warning: the navigation table spans H h; ...` | The table is much longer than the cast. Cut it to the cast plus an hour or two either side. |
+| `warning: the navigation table spans H h; ...` | The table's total span is more than the cast duration plus eight hours. Cut it to the cast plus an hour or two either side. |
 | `Docker is not usable: ...` | The `docker` command is missing, or the Docker service is not running or you may not use it. |
 | `the image ldeo-ix-octave:ix15 was not found; build it with 'ldeo-ix build' ...` | Run `ldeo-ix build`. |
-| `the folder ... has a colon or a comma in its path, which Docker cannot mount safely ...` | Move or rename the folder. |
+| `the folder ... has a colon or a comma in its path, which Docker cannot mount safely ...` | The root folder, or a results folder under it, has a colon or comma in its full path. Move or rename it. |
 | `error: no cast 99 in the cruise file; the casts are 3` | `--cast` named a station that is not in the file. |
 | `error: --from-step must be between 1 and 17` | Give a step number from 1 to 17. |
 | `nothing was run: fix the errors above (see 'ldeo-ix check')` | `ldeo-ix run` found errors and refused to start. |

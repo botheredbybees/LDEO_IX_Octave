@@ -25,6 +25,7 @@ You need:
 - Linux or macOS (Windows through WSL2),
 - Docker (the `docker` command must work for your user),
 - Python 3.10 or newer,
+- git, to clone the repository,
 - internet access to install PyYAML, and once more to build the image (the build installs an Octave package and Python libraries).
 
 The example in this page has been run on Linux only. macOS and WSL2 should work, because the tool needs nothing but Python and the `docker` command, but they have not been tried.
@@ -57,17 +58,25 @@ image ldeo-ix-octave:ix15 sha256:8e02ab8c6ce5 upstream ecfda32 series ix15
 
 (The image id on your machine will differ.)
 
-`ldeo-ix build --upstream-ref REF` builds from another upstream LDEO_IX commit by applying the same patch series. It refuses a ref the patches do not apply to. Only IX_15 (`ecfda32`) has been checked file by file against a full upstream tree; for any other ref only the nine files the patches replace are hash-checked.
+`ldeo-ix build --upstream-ref REF` builds from another upstream LDEO_IX commit by applying the same patch series. It refuses a ref the patches do not apply to. Only IX_15 (`ecfda32`) has been checked file by file against a full upstream tree; for any other ref only the nine files the series touches (six replaced, three deleted) are hash-checked.
 
 ## Five-minute example
 
-The repository ships one public example: station 3 of GO-SHIP cruise P16N 2015, with LDEO's own published solution for the same cast as the reference. The data are not in the repository; they are a tarball (about 6 MB) meant to be a release asset of version 0.1.0, with this SHA-256:
+The repository ships one public example: station 3 of GO-SHIP cruise P16N 2015, with LDEO's own published solution for the same cast as the reference. The data are not in the repository. They are a tarball (about 6 MB) meant to be a release asset of version 0.1.0, with this SHA-256:
 
 ```
 6444488ba2b12168328f24f1e3400ffe8af4ae5fa4e875978c09bcecb42ce481
 ```
 
-No release has been published yet, so for now rebuild the tarball yourself from the public archives; [the example's README](examples/p16n_2015_cast003/README.md) says how. Then:
+**Until the 0.1.0 release publishes that tarball, getting the example takes extra steps** (no download address is given here because none exists yet). Do these once, in order:
+
+1. Download the four files from the public sources named in [the example's README](examples/p16n_2015_cast003/README.md): `003DL000.000` and `003UL000.000` (the LADCP files), `003_01.cnv` (the CTD) and `003.nc` (LDEO's solution).
+2. Install numpy for the helper script: `pip install numpy`.
+3. Make the CTD and navigation file with the example's adapter: `python3 examples/p16n_2015_cast003/prepare_ctd.py 003_01.cnv ctd/003.2Hz` (it creates the folder `ctd/` and prints the `time.start` and `time.end` that `cruise.yaml` carries).
+4. Arrange the files in one folder as listed in `examples/p16n_2015_cast003/files.txt`: `ladcp/003DL000.000`, `ladcp/003UL000.000`, `ctd/003.2Hz`, `reference_ldeo/003.nc`.
+5. Pack them: `scripts/make_example.sh examples/p16n_2015_cast003 <that folder> p16n_2015_cast003.tar.gz`. The script needs GNU tar and gzip; on macOS install `gnu-tar` and put it first on your path (the script's own header comment says "Needs GNU tar"). It prints the SHA-256 of the tarball it made; it should equal the one above.
+
+**Once the release exists**, the five-minute path is just this:
 
 ```bash
 tar -xzf p16n_2015_cast003.tar.gz
@@ -89,7 +98,7 @@ The two warnings are expected here (the LADCP started recording about three minu
 ldeo-ix run
 ```
 
-This takes four to five minutes. `ldeo-ix run` checks again, then starts one container per cast and shows everything Octave prints (about 28,000 lines; the same text is kept in `results/003/run.log`). It ends with:
+This takes about 4 to 5 minutes on a laptop (267 seconds were measured). `ldeo-ix run` checks again, then starts one container per cast and shows everything Octave prints (about 28,000 lines; the same text is kept in `results/003/run.log`). It ends with:
 
 ```
 == cast 3 (003) ==
@@ -105,10 +114,10 @@ ldeo-ix report
 
 ```
 cast  stn  status  finished (UTC)        warnings  image         upstream
-003   3    ok      2026-12-01T02:12:38Z  3         8e02ab8c6ce5  ecfda32
+003   3    ok      2026-12-01T02:12:38Z  4         8e02ab8c6ce5  ecfda32
 ```
 
-The `warnings` column counts the lines of the cast's log that contain the capitalised word `WARNING`, which is how LDEO_IX marks its own warnings. Octave's own lower-case `warning:` notices about the MATLAB code (about 9,000 for this cast) are not counted. Use the number to spot a cast that differs a lot from the others, not as a quality score; [docs/products.md](docs/products.md) says how to read the warnings.
+The `warnings` column counts the lines of the cast's log that LDEO_IX marked as its own warnings: lines with the capitalised word `WARNING` (a banner counts as two lines) and lines starting `Warning:`. Octave's own lower-case `warning:` notices about the MATLAB code (about 9,000 for this cast) are not counted. So it is a rough count of warning lines, not of distinct warnings (this cast has two warnings, which give 4 lines). Use it to spot a cast that differs a lot from the others, not as a quality score; [docs/products.md](docs/products.md) says how to read the warnings. After a run resumed with `--from-step`, the log and so this number cover only the steps that were run again.
 
 The profile is `results/003/V7/003.lad`, and `results/003/provenance.json` records the code and inputs that made it. [docs/quickstart.md](docs/quickstart.md) goes through the example step by step and explains every file.
 
@@ -132,21 +141,7 @@ casts:
     position: {lat: -42.559128, lon: 148.490637}
 ```
 
-All paths are relative to `root:` (here, the folder holding the file). Times are UTC. The column numbers describe your own CTD and navigation files and count from 1. [docs/quickstart.md](docs/quickstart.md) lists every key, and [docs/vessel-data-preparation.md](docs/vessel-data-preparation.md) says what each input file must look like. The navigation table is the part you usually have to make yourself; [docs/adapters.md](docs/adapters.md) shows how.
-
-## Commands
-
-| Command | What it does |
-|---|---|
-| `ldeo-ix check` | Validates `cruise.yaml` and every file it names (including the LADCP clock against the cast times, the navigation coverage, and that Docker and the image are there). Runs nothing. Prints every problem. |
-| `ldeo-ix run` | Runs `ldeo-ix check`, then processes the casts, one container each, and writes `results/<cast>/provenance.json`. `--cast N` (repeatable) selects stations; `--from-step K` resumes at `process_cast` step K from the earlier checkpoints. |
-| `ldeo-ix report` | One table of every cast and its provenance record. Needs no Docker. |
-| `ldeo-ix build` | Builds the image from the repository clone. `--tag` names it; `--upstream-ref` builds another upstream commit. |
-| `ldeo-ix pull IMAGE` | A plain `docker pull`, for an image someone else has published. |
-| `ldeo-ix form` | Starts the web form on `127.0.0.1` (`--port`, default 8080); see below. |
-| `ldeo-ix version` | The package version and the image found. |
-
-`check`, `run`, `report` and `form` read `cruise.yaml` from the current folder unless you give `-c FILE`.
+All paths are relative to `root:` (here, the folder holding the file). Times are UTC. The column numbers under `ctd:` (`header_lines: 283` and so on) are what one instrument's quick-converted file looked like; they are not defaults to copy. Read yours from your own converted file (`grep -n '^# name\|^\*END\*' results/<cast>/quick_convert/<name>.UNVALIDATED_QUICKCONVERT.cnv`, as described in [docs/vessel-data-preparation.md](docs/vessel-data-preparation.md)). The navigation columns count from 1 as well. [docs/quickstart.md](docs/quickstart.md) lists every key, and [docs/vessel-data-preparation.md](docs/vessel-data-preparation.md) says what each input file must look like. The navigation table is the part you usually have to make yourself; [docs/adapters.md](docs/adapters.md) shows how.
 
 ## Exit codes
 
@@ -159,6 +154,20 @@ All paths are relative to `root:` (here, the folder holding the file). Times are
 | `build`, `pull` | done | Docker failed | refused | |
 
 A bug in the tool itself (an unexpected exception) prints a Python traceback and exits 1.
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `ldeo-ix check` | Validates `cruise.yaml` and every file it names (including the LADCP clock against the cast times, the navigation coverage, and that Docker and the image are there). Runs nothing. Prints every problem. |
+| `ldeo-ix run` | Runs `ldeo-ix check`, then processes the casts, one container each, and writes `results/<cast>/provenance.json`. `--cast N` (repeatable) selects stations; `--from-step K` resumes at `process_cast` step K from the earlier checkpoints (the cast's `V7/<name>.log` and `run.log` then cover only steps K to 17, so judge a cast from a full run or keep a copy of the earlier log). |
+| `ldeo-ix report` | One table of every cast and its provenance record. Needs no Docker. |
+| `ldeo-ix build` | Builds the image from the repository clone. `--tag` names it; `--upstream-ref` builds another upstream commit. |
+| `ldeo-ix pull IMAGE` | A plain `docker pull`, for an image someone else has published. |
+| `ldeo-ix form` | Starts the web form on `127.0.0.1` (`--port`, default 8080); see below. |
+| `ldeo-ix version` | The package version and the image found. |
+
+`check`, `run`, `report` and `form` read `cruise.yaml` from the current folder unless you give `-c FILE`.
 
 ## Documents
 
@@ -214,9 +223,6 @@ The commands below use the tag `ldeo-ix-octave:ix15`.
 
 `docker run ldeo-ix-octave:ix15` starts a web server on port 8080 for building
 `set_cast_params.m` through a form instead of hand-editing it. `ldeo-ix form`
-does the same from your `cruise.yaml`: it mounts the cruise folder read-only,
-writes into `form_work/` inside it, and publishes the port on `127.0.0.1` only.
-The commands below show the plain Docker way. `ldeo-ix form`
 does the same from your `cruise.yaml`: it mounts the cruise folder read-only,
 writes into `form_work/` inside it, and publishes the port on `127.0.0.1` only.
 The commands below show the plain Docker way. Mount your

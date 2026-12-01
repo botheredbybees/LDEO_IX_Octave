@@ -86,6 +86,9 @@ def test_only_ldeo_ix_own_warning_lines_are_counted(tmp_path):
     log.write_text("################ [003] step 16: PLOT RESULTS & SHOW WARNINGS ####\n"
                    " WARNING WARNING WARNING WARNING\n"
                    "warning: implicit conversion\nwarning: called from\n"
+                   " Warning: non-constant ping rate in downlooker data (staggered pinging?)\n"
+                   " WARNING WARNING WARNING WARNING\n"
                    "** WARNING  check ambiguity velocity setting in CMD-file   **\n"
-                   "Warning: non-constant ping rate\n", encoding="utf-8")
-    assert report._warnings(tmp_path, "c") == 2
+                   "Warning: no leading space\n", encoding="utf-8")
+    # the banner is two lines, plus the mixed-case Warning: lines and the ** WARNING line; lower-case warning: and SHOW WARNINGS are not counted
+    assert report._warnings(tmp_path, "c") == 5

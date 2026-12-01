@@ -27,7 +27,7 @@ results/003/
 | `checkpoints/<name>_N.mat` | LDEO_IX's state after step N (N = 1 to 16). `<name>_0.mat` is a small marker file. `ldeo-ix run --from-step K` loads the checkpoint of step K-1; if a later checkpoint is missing it falls back to the last one that exists, and checkpoints after the restart point are deleted. **These files are large**: for the example cast, 1.1 GB in total (41 MB for the first, 121 MB for the last). They can be deleted once you will not use `--from-step`. |
 | `V7/<name>.lad` | The velocity profile: the result. See below. |
 | `V7/<name>.bot` | The bottom-track velocities LDEO_IX holds for the cast, one row each: depth, u, v and an error (columns `z:u:v:err`), with `Bottom depth` in the header. It is only written when bottom-track data exist. |
-| `V7/<name>.log` | LDEO_IX's own record of the 17 steps (Octave's `diary`). The place to look when you judge a cast. For the example, 26,889 lines. |
+| `V7/<name>.log` | LDEO_IX's own record of the steps that were run (Octave's `diary`). The place to look when you judge a cast. For the example, 26,889 lines. **After a run resumed with `--from-step K` it covers only steps K to 17** (80 lines after `--from-step 16`, and `run.log` is overwritten the same way), so judge a cast from a full run, or keep a copy of the earlier log before you resume. |
 | `V7/<name>.mat` | The full result in Octave's text-file format: the structures `dr` (the profiles), `p` and `ps` (the parameters), `f` (the file names), `da` (an archive structure) and `att`. Read it with Octave's `load`. |
 | `V7/<name>.txt` | A one-page processing protocol: input files, profile start and end time, start and end position, magnetic deviation, thresholds, a few results (bottom found at, maximum instrument depth, maximum profile depth), the bottom-track settings, and the processing time. |
 
@@ -50,7 +50,7 @@ Columns     = z:u:v:ev
 ```
 
 - `z` is the depth in metres; `u` and `v` are the east and north velocity in m/s. `ev` is LDEO_IX's error estimate for the inverse solution (the variable `uerr` in the code); this package does not interpret it further. The example has 537 rows, from 8 m to 4296 m, every 8 m. The vertical resolution depends on the cast (the log says `vertical resolution (ps.dz) is 8 [m]`).
-- `Start_Time` and the date are the start of the profile in UTC. When a run is resumed with `--from-step`, this line can show the cruise start (`time.start`) instead; the profile itself is the same.
+- `Start_Time` and the date are the start of the profile in UTC. When a run is resumed with `--from-step`, this line can show the cast's `time.start` (in the example, the first CTD scan) instead; the profile itself is the same.
 - `Deviation` is the magnetic declination in degrees that LDEO_IX computed for the cast.
 - The degree sign in the latitude and longitude lines is written as one byte (Latin-1), not as UTF-8. A text editor or a program that insists on UTF-8 will show it as an error character; the numbers are unaffected.
 
@@ -65,11 +65,11 @@ One JSON object per cast. Its `schema` is 1. New fields may be added in later ve
 | `image` | The image tag, and the image id that actually ran (a SHA-256). |
 | `upstream`, `patches`, `octave`, `in_image_package_version` | From `run-info.json`: the upstream LDEO_IX repository and commit, the patch series, the Octave version, and the package version inside the image. |
 | `from_step` | The step the run started at (1 for a whole run). |
-| `resumed_from` | Present when `from_step` is above 1: a summary of the run this one resumed (its image, upstream commit, parameters, times, exit code and inputs). One record describes only the last attempt, so earlier attempts are only visible through this summary. |
+| `resumed_from` | Present when `from_step` is above 1: a summary of the run this one resumed (its image, upstream commit, parameters, times, exit code and inputs), or `null` when there was no usable earlier record. One record describes only the last attempt, so earlier attempts are only visible through this summary. |
 | `exit_code`, `container_started`, `error` | How it ended. `container_started` is false when no container was started. `error` is present only when something went wrong (for example `interrupted`). |
 | `started`, `ended`, `seconds` | UTC times and the duration. |
 | `inputs` | The SHA-256 of every input file the cast reads, keyed by its path relative to `root:`. |
-| `inputs_changed_during_run` | The input files whose hash differed before and after the run. It should be an empty list. |
+| `inputs_changed_during_run` | The input files whose hash differed before and after the run. It should be an empty list. It is absent when no container was started. |
 | `set_cast_params` | The SHA-256 and the full text of the generated `set_cast_params.m`. |
 
 With this record, two profiles can be compared by what made them: same image id, same upstream commit, same input hashes.
@@ -80,15 +80,21 @@ The package does not decide whether a cast is good, and LDEO_IX gives no single 
 
 ### 1. Read LDEO_IX's own warnings, not the count
 
-`ldeo-ix report` shows a `warnings` column. It counts the lines in `V7/<name>.log` that contain the capitalised word `WARNING`, which is how LDEO_IX marks its own warnings (a banner of `WARNING` words, and lines such as `** WARNING  check ambiguity velocity setting in CMD-file   **`). It does not count Octave's own lower-case `warning:` notices about the MATLAB code (`warning: missing semicolon ...`, `warning: called from ...`): the example's log has about 9,000 of them and they say nothing about the cast. A banner is one line, so the number is a rough count of how many warnings LDEO_IX raised, not a score. A cast whose number is very different from the others in the same cruise is worth a look.
+`ldeo-ix report` shows a `warnings` column. It counts the lines in `V7/<name>.log` that LDEO_IX marked as its own warnings: lines containing the capitalised word `WARNING` (a banner of `WARNING` words, and lines such as `** WARNING  check ambiguity velocity setting in CMD-file   **`) and lines starting `Warning:` (LDEO_IX also writes some warnings in mixed case). It does not count Octave's own lower-case `warning:` notices about the MATLAB code (`warning: missing semicolon ...`, `warning: called from ...`): the example's log has about 9,000 of them and they say nothing about the cast. A banner is two lines (an opening and a closing one), so the number is a rough count of warning lines, not of distinct warnings, and not a score. A cast whose number is very different from the others in the same cruise is worth a look. After a resumed run the count covers only the steps that were run again.
 
-To see LDEO_IX's own warnings, leave out Octave's:
+To see LDEO_IX's own warnings yourself, leave out Octave's:
 
 ```bash
 grep -n -i warning results/003/V7/003.log | grep -v ':warning:'
 ```
 
-For the example this prints five lines. Four are LDEO_IX's own: a banner of `WARNING` words (twice), `Warning: non-constant ping rate in downlooker data (staggered pinging?)`, and `** WARNING  check ambiguity velocity setting in CMD-file   **`. The fifth is the heading of step 16, which contains the word. Each of the four is something to look into; none of them, by itself, decides whether the cast is wrong. Step 16 (`PLOT RESULTS & SHOW WARNINGS`) prints a few more notes at the end; for the example they were `do not know calibration of this instrument make a guess:` and `Battery Voltage is 62.3 V`.
+For the example this prints five lines, which are two warnings and one step heading:
+
+- the warning `Warning: non-constant ping rate in downlooker data (staggered pinging?)`, framed by an opening and a closing banner of `WARNING` words (three lines);
+- the warning `** WARNING  check ambiguity velocity setting in CMD-file   **` (one line);
+- the heading of step 16, `PLOT RESULTS & SHOW WARNINGS`, which contains the word but is not a warning (it is not counted by `ldeo-ix report`).
+
+That is 4 lines in the report for 2 warnings. Each warning is something to look into; neither, by itself, decides whether the cast is wrong. Step 16 prints a few more notes at the end; for the example they were `do not know calibration of this instrument make a guess:` and `Battery Voltage is 62.3 V`.
 
 ### 2. Check the CTD and LADCP agree
 
@@ -133,6 +139,8 @@ Step 13 should say how many SADCP profiles it found:
 LOADSADCP: load SADCP data file sadcp_convert/codas.SADCP.mat
  found 2 SADCP profiles 
 ```
+
+(These two lines are from a Nuyina cast that used shipboard ADCP data, not from the example; the same applies to the other SADCP lines quoted below.)
 
 If it says `can not find SADCP data file:` (as it does for the example, which has no SADCP) the cast was processed without it, and step 14 says `no SADCP data`. With SADCP, step 14 prints `mean sadcp weight` and `weight for SADCP vel is (ps.sadcpfac) 1`, and a line `Check SADCP        rms: ... should be smaller than ...`. Read it the same way as the bottom-track line. A value far above the limit means the SADCP and the LADCP solution disagree by more than LDEO_IX expects.
 
