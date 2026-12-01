@@ -24,6 +24,17 @@ def _sha(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def tree_sha256(root) -> str:
+    """The identity of a source tree: SHA-256 over the lines ``<relpath> <sha256 of the file>\\n``, sorted by relative path
+    (``/`` separators, UTF-8), for every file under root except anything inside a ``.git`` folder. Bytes are hashed exactly as
+    they are (line endings included), so two trees have the same hash only when every file is byte-identical.
+    scripts/make_patches.py writes this for ldeo_ix/ as patches/<series>/tree.sha256."""
+    root = Path(root)
+    lines = sorted(f"{p.relative_to(root).as_posix()} {_sha(p)}\n" for p in root.rglob("*")
+                   if p.is_file() and ".git" not in p.relative_to(root).parts)
+    return hashlib.sha256("".join(lines).encode("utf-8")).hexdigest()
+
+
 def series_lines(series_dir) -> list:
     path = Path(series_dir) / "series"
     try:

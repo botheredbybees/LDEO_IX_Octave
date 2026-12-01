@@ -47,7 +47,7 @@ def test_the_record_says_what_made_the_profile(tmp_path):
     rec = provenance.build_record(c, cast, results, t0, t0 + dt.timedelta(seconds=90), 0, {"tag": "img:ix15", "id": "sha256:abc"}, 1)
     assert rec["cast"] == "c4" and rec["exit_code"] == 0 and rec["from_step"] == 1
     assert rec["image"] == {"tag": "img:ix15", "id": "sha256:abc"}
-    assert rec["upstream"] == {"repo": "https://example/ldeo", "ref": "ecfda32"} and rec["patches"] == ["replace a"]
+    assert rec["upstream"] == {"repo": "https://example/ldeo", "ref": "ecfda32", "tree_sha256": "", "tree_matches_series": None} and rec["patches"] == ["replace a"]
     assert rec["octave"].endswith("9.2.0") and rec["set_cast_params"]["text"] == "p.x = 1;\n"
     assert rec["inputs"]["ladcp/d.000"] == hashlib.sha256(b"down").hexdigest()
     assert rec["inputs"]["ladcp/u.000"] is None                      # a missing input is recorded, not hidden
@@ -65,7 +65,7 @@ def test_every_input_is_a_key_even_when_missing_and_the_record_is_json(tmp_path)
     rec = provenance.build_record(c, c.casts[0], results, t0, t0, 1, {"tag": "t", "id": ""}, 1)
     assert list(rec["inputs"]) == provenance.input_paths(c.casts[0])
     assert all(v is None for v in rec["inputs"].values())
-    assert "set_cast_params" not in rec and rec["upstream"] == {"repo": "", "ref": ""}
+    assert "set_cast_params" not in rec and rec["upstream"] == {"repo": "", "ref": "", "tree_sha256": "", "tree_matches_series": None}
     assert json.loads(json.dumps(rec)) == rec
 
 
@@ -128,3 +128,21 @@ def test_the_record_file_follows_the_umask_not_mkstemp_0600(tmp_path):
     finally:
         os.umask(old)
     assert (path.stat().st_mode & 0o777) == 0o644
+
+
+T0 = dt.datetime(2026, 12, 1, 1, 0, tzinfo=dt.timezone.utc)
+T1 = T0 + dt.timedelta(seconds=90)
+
+
+def test_the_upstream_block_records_the_tree_hash_and_whether_the_tree_matches_the_series(tmp_path):
+    for sent, expect in ((True, True), (False, False), (None, None), ("yes", None)):
+        results = tmp_path / str(sent)
+        results.mkdir()
+        (results / "run-info.json").write_text(json.dumps({"upstream_repo": "r", "upstream_ref": "ecfda32", "tree_sha256": "ab" * 32,
+                                                           "tree_matches_series": sent}))
+        rec = provenance.build_record(cruise(), cruise().casts[0], results, T0, T1, 0, {"tag": "t", "id": "i"}, 1)
+        assert rec["upstream"] == {"repo": "r", "ref": "ecfda32", "tree_sha256": "ab" * 32, "tree_matches_series": expect}
+    bare = tmp_path / "bare"
+    bare.mkdir()
+    rec = provenance.build_record(cruise(), cruise().casts[0], bare, T0, T1, 0, {"tag": "t", "id": "i"}, 1)
+    assert rec["upstream"]["tree_sha256"] == "" and rec["upstream"]["tree_matches_series"] is None

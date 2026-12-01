@@ -130,6 +130,10 @@ Time: about 10 minutes of your attention. The rebuild takes seconds when only a 
 
    Here the id changed from `d4ef88a3d74f` to `3a1cc772d8c2` although no file had changed; this is the build stamp, not a change in the processing.
 
+   If the build printed `WARNING: ldeo_ix/ differs from series ix15: the provenance of casts processed with this image will say modified`, the `ldeo_ix/` folder in your clone is not what upstream plus the patch series gives (someone edited it without remaking the series with `scripts/make_patches.py`). The image is then labelled `ldeo-ix.tree.matches-series=no`, every cast it processes records `tree_matches_series: false` in `provenance.json`, and `ldeo-ix report` shows `modified` after the upstream value. Do not release such an image: remake the series ([change-the-upstream-version.md](change-the-upstream-version.md), steps 6 to 9) or undo the edit, and build again.
+
+   `ldeo-ix version` also says `image was built by version X, this is Y: rebuild with ldeo-ix build` when the package you have installed is not the one that built the image.
+
 8. See both images side by side.
 
    ```bash

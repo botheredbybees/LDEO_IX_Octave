@@ -1,6 +1,7 @@
 """The `ldeo-ix` command line. Exit codes: 0 done, 1 a cast or Docker command failed, 2 refused (bad file, failed check, bad
 argument, Docker unusable), 130 stopped with Ctrl-C, 143/129 stopped by SIGTERM/SIGHUP."""
 import argparse
+import dataclasses
 import os
 import signal
 import sys
@@ -10,7 +11,7 @@ from pathlib import Path
 
 from ldeo_ix_octave import __version__
 from ldeo_ix_octave import build as build_mod
-from ldeo_ix_octave import checks, runner
+from ldeo_ix_octave import checks, runner, stage
 from ldeo_ix_octave import report as report_mod
 from ldeo_ix_octave.checks import Problem
 from ldeo_ix_octave.config import load_cruise
@@ -43,12 +44,21 @@ def _parser() -> argparse.ArgumentParser:
     f = sub.add_parser("form", help="start the web form on localhost")
     cruise_args(f, casts=False)
     f.add_argument("--port", type=int, default=8080, help="port on 127.0.0.1 (default: 8080)")
-    sub.add_parser("version", help="print the package version and, if present, the image")
+    v = sub.add_parser("version", help="print the package version and, if present, the image")
+    v.add_argument("-c", "--cruise", help="read the image tag from this cruise file (default: the tag in image.yaml of the clone, else ldeo-ix-octave:ix15)")
     return parser
 
 
+def _default_tag() -> str:
+    """The tag `ldeo-ix build` gives the image: from image.yaml when the clone is found, else the built-in default. Never raises."""
+    try:
+        return build_mod.load_image_settings(build_mod.find_context()).tag
+    except BuildError:
+        return DEFAULT_TAG
+
+
 def _tag(cruise) -> str:
-    return cruise.image or DEFAULT_TAG
+    return cruise.image or _default_tag()
 
 
 def _rc(code) -> int:
@@ -156,9 +166,19 @@ def _build(args, docker) -> int:
         raise BuildError(problem)
     if args.upstream_ref:
         with tempfile.TemporaryDirectory() as work:
-            staged = build_mod.stage_context(context, settings, work)
-            return _rc(docker.call(build_mod.build_argv(docker.exe, staged, tag, settings)))
-    return _rc(docker.call(build_mod.build_argv(docker.exe, context, tag, settings)))
+            staged, commit = build_mod.stage_context(context, settings, work)
+            # the patches were applied to upstream by construction; the label names the commit that was really built, not the typed ref
+            resolved = dataclasses.replace(settings, ref=commit)
+            tree = stage.tree_sha256(Path(staged) / "ldeo_ix")
+            return _rc(docker.call(build_mod.build_argv(docker.exe, staged, tag, resolved, tree, "yes")))
+    tree, matches = build_mod.tree_state(context, settings)
+    if matches == "no":
+        print(f"WARNING: ldeo_ix/ differs from series {settings.series}: the provenance of casts processed with this image will say modified",
+              file=sys.stderr)
+    elif matches == "unknown":
+        print(f"WARNING: patches/{settings.series}/tree.sha256 is missing, so it cannot be told whether ldeo_ix/ matches series "
+              f"{settings.series}: the image is labelled unknown", file=sys.stderr)
+    return _rc(docker.call(build_mod.build_argv(docker.exe, context, tag, settings, tree, matches)))
 
 
 def _pull(args, docker) -> int:
@@ -202,7 +222,7 @@ def _form(args, docker) -> int:
 
 def _version(args, docker) -> int:
     print(f"ldeo-ix-octave {__version__}")
-    tag = DEFAULT_TAG
+    tag = _tag(load_cruise(args.cruise)) if args.cruise else _default_tag()
     unavailable = docker.available()
     if unavailable:
         print(f"docker: {unavailable}")
@@ -212,6 +232,9 @@ def _version(args, docker) -> int:
         labels = docker.image_labels(tag)
         print(f"image {tag} {docker.image_id(tag)[:19]} upstream {str(labels.get('ldeo-ix.upstream.ref', '?'))[:7]} "
               f"series {labels.get('ldeo-ix.series', '?')}")
+        built_by = labels.get("ldeo-ix.package.version")
+        if isinstance(built_by, str) and built_by not in ("", __version__):
+            print(f"image was built by version {built_by}, this is {__version__}: rebuild with ldeo-ix build")
     return 0
 
 

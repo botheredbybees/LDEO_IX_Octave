@@ -358,14 +358,15 @@ def test_upstream_ref_stages_the_context_builds_from_it_and_removes_the_temp_fol
         staged = Path(workdir) / "context"
         staged.mkdir()
         (staged / "marker").write_text("x")
-        return staged
+        (staged / "ldeo_ix").mkdir()
+        return staged, "c" * 40
 
     monkeypatch.setattr(build_mod, "stage_context", fake_stage)
     fake = FakeDocker()
     assert cli.main(["build", "--context", str(c), "--tag", "t:1", "--upstream-ref", "deadbee"], docker=fake) == 0
     argv = fake.calls[0]
     assert argv[:4] == ["docker", "build", "-t", "t:1"]
-    assert "LDEO_IX_UPSTREAM_REF=deadbee" in argv and "LDEO_IX_UPSTREAM_REPO=https://example/ldeo" in argv and "LDEO_IX_SERIES=ix15" in argv
+    assert f"LDEO_IX_UPSTREAM_REF={'c' * 40}" in argv and "LDEO_IX_UPSTREAM_REF=deadbee" not in argv and "LDEO_IX_UPSTREAM_REPO=https://example/ldeo" in argv and "LDEO_IX_SERIES=ix15" in argv
     assert argv[-1] == str(seen["workdir"] / "context") and argv[-1] != str(c)
     assert seen["settings"].ref == "deadbee" and str(seen["context"]) == str(c)
     assert not seen["workdir"].exists()                      # the temporary folder is gone after the build

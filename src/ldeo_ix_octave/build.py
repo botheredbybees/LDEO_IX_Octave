@@ -10,7 +10,7 @@ from pathlib import Path
 
 import yaml
 
-from ldeo_ix_octave import stage
+from ldeo_ix_octave import __version__, stage
 from ldeo_ix_octave.errors import BuildError
 
 _SKIP = shutil.ignore_patterns(".git", ".venv*", "test_data", "nuyina_data", "results", "__pycache__", "*.egg-info", ".pytest_cache", ".superpowers")
@@ -55,16 +55,32 @@ def find_context(explicit=None) -> Path:
                      "run it from the clone, or pass --context PATH")
 
 
-def build_argv(exe, context, tag, settings) -> list:
+def tree_state(context, settings):
+    """(hash of context/ldeo_ix, "yes"|"no"|"unknown"): does the ldeo_ix/ that Docker will copy equal what upstream plus the
+    series gives (patches/<series>/tree.sha256, written by scripts/make_patches.py)? "unknown" when the series has no such file."""
+    got = stage.tree_sha256(Path(context) / "ldeo_ix")
+    try:
+        want = (Path(context) / "patches" / settings.series / "tree.sha256").read_text(encoding="utf-8").split()[0]
+    except (OSError, IndexError):
+        return got, "unknown"
+    return got, ("yes" if got == want else "no")
+
+
+def build_argv(exe, context, tag, settings, tree_sha256="", tree_matches="unknown") -> list:
     return [exe, "build", "-t", tag,
             "--build-arg", f"LDEO_IX_UPSTREAM_REPO={settings.repo}",
             "--build-arg", f"LDEO_IX_UPSTREAM_REF={settings.ref}",
             "--build-arg", f"LDEO_IX_SERIES={settings.series}",
+            "--build-arg", f"LDEO_IX_TREE_SHA256={tree_sha256}",
+            "--build-arg", f"LDEO_IX_TREE_MATCHES_SERIES={tree_matches}",
+            "--build-arg", f"LDEO_IX_PACKAGE_VERSION={__version__}",
             str(context)]
 
 
-def stage_context(context, settings, workdir, runner=subprocess.run) -> Path:
-    """Copy the context and replace ldeo_ix/ with upstream at settings.ref plus the patch series; refuse if it does not apply."""
+def stage_context(context, settings, workdir, runner=subprocess.run):
+    """Copy the context and replace ldeo_ix/ with upstream at settings.ref plus the patch series; refuse if it does not apply.
+
+    Returns (staged context folder, the full commit hash that settings.ref resolved to)."""
     context, workdir = Path(context), Path(workdir)
     series_dir = context / "patches" / settings.series
     if not (series_dir / "series").is_file():
@@ -82,7 +98,14 @@ def stage_context(context, settings, workdir, runner=subprocess.run) -> Path:
             raise BuildError(f"cannot run git ({exc.strerror or exc}); install git to build from another upstream ref") from exc
         if done.returncode != 0:
             raise BuildError(f"could not fetch {settings.repo} at {settings.ref}: {(done.stderr or '').strip()[-200:]}")
+    try:
+        done = runner(["git", "-C", str(clone), "rev-parse", "HEAD"], capture_output=True, text=True, env=env, stdin=subprocess.DEVNULL)
+    except OSError as exc:
+        raise BuildError(f"cannot run git ({exc.strerror or exc})") from exc
+    commit = (done.stdout or "").strip()
+    if done.returncode != 0 or not re.fullmatch(r"[0-9a-f]{40}", commit):
+        raise BuildError(f"could not resolve {settings.ref} to a commit in {settings.repo}")
     shutil.rmtree(clone / ".git")
     stage.apply_series(clone, series_dir)
     shutil.move(str(clone), str(staged / "ldeo_ix"))
-    return staged
+    return staged, commit

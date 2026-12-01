@@ -281,6 +281,11 @@ def _patches() -> list:
         return []
 
 
+def _tree_matches(raw: str):
+    """The LDEO_IX_TREE_MATCHES_SERIES build setting as true, false or None (unknown)."""
+    return {"yes": True, "no": False}.get(raw)
+
+
 def _mtime(path: Path):
     try:
         return path.stat().st_mtime_ns
@@ -308,7 +313,9 @@ def main(argv=None) -> int:
 
     info = {"package_version": __version__, "octave": octave_version(),
             "upstream_repo": os.environ.get("LDEO_IX_UPSTREAM_REPO", ""),
-            "upstream_ref": os.environ.get("LDEO_IX_UPSTREAM_REF", ""), "patches": _patches()}
+            "upstream_ref": os.environ.get("LDEO_IX_UPSTREAM_REF", ""), "patches": _patches(),
+            "tree_sha256": os.environ.get("LDEO_IX_TREE_SHA256", ""),
+            "tree_matches_series": _tree_matches(os.environ.get("LDEO_IX_TREE_MATCHES_SERIES", ""))}
     try:
         (data_root / "run-info.json").write_text(json.dumps(info, indent=2), encoding="utf-8")
     except OSError as exc:

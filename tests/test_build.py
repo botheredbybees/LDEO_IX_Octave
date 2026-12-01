@@ -73,6 +73,8 @@ def fake_git(content=b"upstream", fail=None):
         calls.append(argv)
         if fail and fail in argv:
             return subprocess.CompletedProcess(argv, 128, "", "fatal: no such ref")
+        if "rev-parse" in argv:
+            return subprocess.CompletedProcess(argv, 0, "a" * 40 + "\n", "")
         if "clone" in argv:
             dest = Path(argv[-1])
             (dest / ".git" / "objects").mkdir(parents=True)
@@ -87,7 +89,7 @@ def test_stage_context_copies_without_the_big_folders_and_patches_upstream(tmp_p
     work = tmp_path / "work"
     work.mkdir()
     s = build.load_image_settings(c)
-    staged = build.stage_context(c, s, work, runner=fake_git())
+    staged, _ = build.stage_context(c, s, work, runner=fake_git())
     assert (staged / "ldeo_ix" / "a.m").read_bytes() == b"patched"
     assert not (staged / "ldeo_ix" / "mine.m").exists() and not (staged / "ldeo_ix" / ".git").exists()
     assert (staged / "src" / "keep.py").read_text() == "keep" and (staged / "Dockerfile").is_file()
@@ -154,7 +156,8 @@ def test_the_dockerfile_defaults_match_image_yaml():
     # `ldeo-ix build` always passes build args, but a bare `docker build .` must label the image truthfully too
     repo = build.find_context()
     text = (repo / "Dockerfile").read_text(encoding="utf-8")
-    defaults = dict(re.findall(r"^ARG (LDEO_IX_[A-Z_]+)=(\S+)$", text, re.M))
+    defaults = {k: v for k, v in re.findall(r"^ARG (LDEO_IX_[A-Z_]+)=(\S+)$", text, re.M)
+                if k in ("LDEO_IX_UPSTREAM_REPO", "LDEO_IX_UPSTREAM_REF", "LDEO_IX_SERIES")}
     s = build.load_image_settings(repo)
     assert defaults == {"LDEO_IX_UPSTREAM_REPO": s.repo, "LDEO_IX_UPSTREAM_REF": s.ref, "LDEO_IX_SERIES": s.series}
 
@@ -169,3 +172,100 @@ def test_a_missing_git_is_a_build_error_not_a_traceback(tmp_path):
 
     with pytest.raises(BuildError, match="git"):
         build.stage_context(c, build.load_image_settings(c), tmp_path / "work", runner=no_git)
+
+
+# the image says whether its ldeo_ix/ is what upstream plus the series gives
+def series_with_tree(c, text=b"mine"):
+    (c / "ldeo_ix" / "mine.m").write_bytes(text)
+    (c / "patches" / "ix15").mkdir(parents=True, exist_ok=True)
+    (c / "patches" / "ix15" / "tree.sha256").write_text(build.stage.tree_sha256(c / "ldeo_ix") + "\n")
+
+
+def test_a_plain_build_passes_the_tree_hash_and_whether_it_matches_the_series(tmp_path):
+    from ldeo_ix_octave import __version__
+    c = ctx(tmp_path)
+    series_with_tree(c)
+    s = build.load_image_settings(c)
+    got, matches = build.tree_state(c, s)
+    assert matches == "yes" and got == build.stage.tree_sha256(c / "ldeo_ix")
+    argv = build.build_argv("docker", c, s.tag, s, got, matches)
+    assert f"LDEO_IX_TREE_SHA256={got}" in argv and "LDEO_IX_TREE_MATCHES_SERIES=yes" in argv
+    assert f"LDEO_IX_PACKAGE_VERSION={__version__}" in argv
+    (c / "ldeo_ix" / "mine.m").write_bytes(b"edited")
+    assert build.tree_state(c, s)[1] == "no"
+    (c / "patches" / "ix15" / "tree.sha256").unlink()
+    assert build.tree_state(c, s)[1] == "unknown"
+
+
+def test_cli_build_warns_on_stderr_when_ldeo_ix_differs_from_the_series(tmp_path, capsys):
+    from ldeo_ix_octave import cli
+    c = ctx(tmp_path)
+    series_with_tree(c)
+    fake = FakeDocker()
+    assert cli.main(["build", "--context", str(c)], docker=fake) == 0
+    assert "WARNING" not in capsys.readouterr().err and "LDEO_IX_TREE_MATCHES_SERIES=yes" in fake.calls[0]
+    (c / "ldeo_ix" / "mine.m").write_bytes(b"edited")
+    assert cli.main(["build", "--context", str(c)], docker=fake) == 0
+    err = capsys.readouterr().err
+    assert "WARNING: ldeo_ix/ differs from series ix15: the provenance of casts processed with this image will say modified" in err
+    assert "LDEO_IX_TREE_MATCHES_SERIES=no" in fake.calls[1]
+
+
+def test_a_staged_build_records_the_resolved_commit_and_says_the_series_was_applied(tmp_path, monkeypatch):
+    from ldeo_ix_octave import cli
+    c = ctx(tmp_path)
+    seen = {}
+
+    def fake_stage(context, settings, work, runner=None):
+        seen["ref"] = settings.ref
+        staged = Path(work) / "context"
+        (staged / "ldeo_ix").mkdir(parents=True)
+        (staged / "ldeo_ix" / "a.m").write_bytes(b"patched")
+        return staged, "f" * 40
+
+    monkeypatch.setattr(build, "stage_context", fake_stage)
+    fake = FakeDocker()
+    assert cli.main(["build", "--context", str(c), "--upstream-ref", "v9"], docker=fake) == 0
+    argv = fake.calls[0]
+    assert seen["ref"] == "v9" and f"LDEO_IX_UPSTREAM_REF={'f' * 40}" in argv
+    assert "LDEO_IX_TREE_MATCHES_SERIES=yes" in argv
+    assert any(a.startswith("LDEO_IX_TREE_SHA256=") and len(a) == len("LDEO_IX_TREE_SHA256=") + 64 for a in argv)
+
+
+def test_stage_context_returns_the_resolved_commit_of_the_ref(tmp_path):
+    c = staging_ctx(tmp_path)
+    work = tmp_path / "work"
+    work.mkdir()
+    commit = "0123456789abcdef0123456789abcdef01234567"
+    base = fake_git()
+
+    def run(argv, **kw):
+        if "rev-parse" in argv:
+            assert "HEAD" in argv and argv[argv.index("-C") + 1].endswith("upstream")
+            return subprocess.CompletedProcess(argv, 0, commit + "\n", "")
+        return base(argv, **kw)
+
+    staged, resolved = build.stage_context(c, build.load_image_settings(c), work, runner=run)
+    assert resolved == commit and (staged / "ldeo_ix" / "a.m").read_bytes() == b"patched"
+
+
+def test_an_unresolvable_ref_is_a_build_error(tmp_path):
+    c = staging_ctx(tmp_path)
+    work = tmp_path / "work"
+    work.mkdir()
+    base = fake_git()
+
+    def run(argv, **kw):
+        return subprocess.CompletedProcess(argv, 0, "not a hash\n", "") if "rev-parse" in argv else base(argv, **kw)
+
+    with pytest.raises(BuildError, match="resolve"):
+        build.stage_context(c, build.load_image_settings(c), work, runner=run)
+
+
+def test_the_dockerfile_has_the_tree_and_package_version_args_labels_and_env():
+    text = (build.find_context() / "Dockerfile").read_text(encoding="utf-8")
+    for arg, default in (("LDEO_IX_TREE_SHA256", ""), ("LDEO_IX_TREE_MATCHES_SERIES", "unknown"), ("LDEO_IX_PACKAGE_VERSION", "unknown")):
+        assert re.search(rf"^ARG {arg}={default}$", text, re.M), arg
+        assert f"{arg}=${{{arg}}}" in text, arg
+    for label in ("ldeo-ix.tree.sha256", "ldeo-ix.tree.matches-series", "ldeo-ix.package.version"):
+        assert f"{label}=" in text, label

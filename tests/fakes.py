@@ -1,27 +1,31 @@
 import json
 from pathlib import Path
 
+from ldeo_ix_octave import __version__
 from ldeo_ix_octave.docker import form_argv
 
 
 class FakeDocker:
     exe = "docker"
 
-    def __init__(self, available=None, image=True, exit_codes=None):
+    def __init__(self, available=None, image=True, exit_codes=None, package_version=None):
         self._available, self._image, self.exit_codes = available, image, exit_codes or {}
+        self.package_version = package_version or __version__
+        self.tags_asked = []
         self.runs, self.calls = [], []
 
     def available(self):
         return self._available
 
     def has_image(self, tag):
+        self.tags_asked.append(tag)
         return self._image
 
     def image_id(self, tag):
         return "sha256:feedface"
 
     def image_labels(self, tag):
-        return {"ldeo-ix.upstream.ref": "ecfda32", "ldeo-ix.series": "ix15"}
+        return {"ldeo-ix.upstream.ref": "ecfda32", "ldeo-ix.series": "ix15", "ldeo-ix.package.version": self.package_version}
 
     def run_cast(self, tag, root, results):
         name = Path(results).name

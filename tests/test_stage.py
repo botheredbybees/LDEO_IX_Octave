@@ -239,3 +239,16 @@ def test_upstream_ix15_plus_the_series_equals_ldeo_ix(tmp_path):
     stage.apply_series(up, repo / "patches" / "ix15")
     done = subprocess.run(["diff", "-r", str(up), str(repo / "ldeo_ix")], capture_output=True, text=True)
     assert done.returncode == 0, done.stdout[:2000]
+    assert (repo / "patches" / "ix15" / "tree.sha256").read_text().strip() == stage.tree_sha256(up)
+
+
+def test_tree_sha256_is_the_hash_of_sorted_path_and_file_hash_lines(tmp_path):
+    (tmp_path / "b").mkdir()
+    (tmp_path / "b" / "z.m").write_bytes(b"zz\r\n")
+    (tmp_path / "a.m").write_bytes(b"a")
+    (tmp_path / ".git").mkdir()
+    (tmp_path / ".git" / "HEAD").write_bytes(b"ignored")
+    want = hashlib.sha256((f"a.m {h(b'a')}\n" f"b/z.m {h(b'zz' + bytes([13, 10]))}\n").encode()).hexdigest()
+    assert stage.tree_sha256(tmp_path) == want
+    (tmp_path / "a.m").write_bytes(b"a\n")          # byte exact: a changed line ending changes the hash
+    assert stage.tree_sha256(tmp_path) != want

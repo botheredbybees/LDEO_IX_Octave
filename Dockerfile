@@ -55,6 +55,19 @@ COPY patches/${LDEO_IX_SERIES}/series /opt/patches/series
 RUN printf '#!/bin/sh\nexec python3 -m ldeo_ix_octave.image_run "$@"\n' > /usr/local/bin/ldeo-ix-run \
     && chmod +x /usr/local/bin/ldeo-ix-run
 
+# What this image's ldeo_ix/ is. `ldeo-ix build` sets these: the hash of the copied ldeo_ix/ folder, whether it equals upstream plus
+# the patch series (yes, no, or unknown for a bare `docker build`), and the version of the package that built the image. They
+# come last so that a change to them only rebuilds these metadata layers.
+ARG LDEO_IX_TREE_SHA256=
+ARG LDEO_IX_TREE_MATCHES_SERIES=unknown
+ARG LDEO_IX_PACKAGE_VERSION=unknown
+ENV LDEO_IX_TREE_SHA256=${LDEO_IX_TREE_SHA256} \
+    LDEO_IX_TREE_MATCHES_SERIES=${LDEO_IX_TREE_MATCHES_SERIES} \
+    LDEO_IX_PACKAGE_VERSION=${LDEO_IX_PACKAGE_VERSION}
+LABEL ldeo-ix.tree.sha256=${LDEO_IX_TREE_SHA256} \
+      ldeo-ix.tree.matches-series=${LDEO_IX_TREE_MATCHES_SERIES} \
+      ldeo-ix.package.version=${LDEO_IX_PACKAGE_VERSION}
+
 EXPOSE 8080
 
 # Mount your cruise/cast directory (containing set_cast_params.m and the

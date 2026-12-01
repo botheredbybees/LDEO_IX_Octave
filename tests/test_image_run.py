@@ -460,3 +460,15 @@ def test_a_broken_stdout_does_not_abort_a_good_run(mounts, tmp_path, monkeypatch
     assert image_run.run_octave(4, 1, data, data / "run.log") == 0
     assert len(calls) == 1                                    # echoing stopped after the first failure
     assert (data / "run.log").read_text() == "one\ntwo\n"
+
+
+@pytest.mark.parametrize("matches, expect", [("yes", True), ("no", False), ("unknown", None), ("", None), ("garbage", None)])
+def test_run_info_carries_the_tree_hash_and_whether_it_matches_the_series(mounts, monkeypatch, matches, expect):
+    root, data = mounts
+    monkeypatch.setattr(image_run, "run_octave", lambda s, f, d, l: ((d / "V7" / "c4.mat").write_text("x"), 0)[1])
+    monkeypatch.setattr(image_run, "octave_version", lambda: "")
+    monkeypatch.setenv("LDEO_IX_TREE_SHA256", "ab" * 32)
+    monkeypatch.setenv("LDEO_IX_TREE_MATCHES_SERIES", matches)
+    assert image_run.main([_write_job(data, cnv_job())]) == 0
+    info = json.loads((data / "run-info.json").read_text())
+    assert info["tree_sha256"] == "ab" * 32 and info["tree_matches_series"] is expect
