@@ -53,7 +53,7 @@ ldeo-ix version
 
 ```
 ldeo-ix-octave 0.1.0
-image ldeo-ix-octave:ix15 sha256:3a1cc772d8c2 upstream ecfda32 series ix15
+image ldeo-ix-octave:ix15 sha256:754e1b1d1c24 upstream ecfda32 series ix15
 ```
 
 (The image id on your machine will differ.)
@@ -114,7 +114,7 @@ ldeo-ix report
 
 ```
 cast  stn  status  finished (UTC)        warnings  image         upstream
-003   3    ok      2026-12-01T03:36:07Z  4         3a1cc772d8c2  ecfda32
+003   3    ok      2026-12-01T04:00:46Z  4         754e1b1d1c24  ecfda32
 ```
 
 The `warnings` column counts the lines of the cast's log that LDEO_IX marked as its own warnings: lines with the capitalised word `WARNING` (a banner counts as two lines) and lines starting `Warning:`. Octave's own lower-case `warning:` notices about the MATLAB code (about 9,000 for this cast) are not counted. So it is a rough count of warning lines, not of distinct warnings (this cast has two warnings, which give 4 lines). Use it to spot a cast that differs a lot from the others, not as a quality score; [docs/products.md](docs/products.md) says how to read the warnings. After a run resumed with `--from-step`, the log and so this number cover only the steps that were run again.

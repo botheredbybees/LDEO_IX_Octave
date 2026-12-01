@@ -39,7 +39,7 @@ Time: about 5 minutes for each part. Processing a cast again after a rollback ta
 
    ```
    IMAGE                               ID             DISK USAGE   CONTENT SIZE   EXTRA
-   ldeo-ix-octave:ix15                 3a1cc772d8c2   9.74GB       4.54GB
+   ldeo-ix-octave:ix15                 754e1b1d1c24   9.74GB       4.54GB
    ldeo-ix-octave:ix15-before-update   d4ef88a3d74f   9.74GB       4.54GB
    ldeo-ix-octave:ix15-staged          10f44de32267   9.74GB       4.54GB
    ```

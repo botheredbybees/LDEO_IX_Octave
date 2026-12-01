@@ -109,9 +109,9 @@ Time: about 10 minutes of your attention. The rebuild takes seconds when only a 
    It prints Docker's build log, and when it works it ends with (the long hash will differ; the lines with `exporting` may be one or two more or fewer):
 
    ```
-   #21 exporting manifest list sha256:3a1cc772d8c2d16b9d4aed1d9a370c366c22c19c9d154c34eabbeccc071aa247 0.0s done
-   #21 naming to docker.io/library/ldeo-ix-octave:ix15 done
-   #21 unpacking to docker.io/library/ldeo-ix-octave:ix15 0.1s done
+   #21 exporting manifest list sha256:754e1b1d1c24d07f1b01d88aeda197f8131ff43ff4dd8b6c43a9045e519a9507 0.0s done
+   #21 naming to docker.io/library/ldeo-ix-octave:ix15 0.0s done
+   #21 unpacking to docker.io/library/ldeo-ix-octave:ix15 0.2s done
    #21 DONE 0.8s
    ```
 
@@ -125,10 +125,10 @@ Time: about 10 minutes of your attention. The rebuild takes seconds when only a 
 
    ```
    ldeo-ix-octave 0.1.0
-   image ldeo-ix-octave:ix15 sha256:3a1cc772d8c2 upstream ecfda32 series ix15
+   image ldeo-ix-octave:ix15 sha256:754e1b1d1c24 upstream ecfda32 series ix15
    ```
 
-   Here the id changed from `d4ef88a3d74f` to `3a1cc772d8c2` although no file had changed; this is the build stamp, not a change in the processing.
+   Here the id changed from `d4ef88a3d74f` to `754e1b1d1c24`. A new id by itself says nothing about the processing (the build stamp changes it even when no file has changed); the labels and the upstream value do.
 
    If the build printed `WARNING: ldeo_ix/ differs from series ix15: the provenance of casts processed with this image will say modified`, the `ldeo_ix/` folder in your clone is not what upstream plus the patch series gives (someone edited it without remaking the series with `scripts/make_patches.py`). The image is then labelled `ldeo-ix.tree.matches-series=no`, every cast it processes records `tree_matches_series: false` in `provenance.json`, and `ldeo-ix report` shows `modified` after the upstream value. Do not release such an image: remake the series ([change-the-upstream-version.md](change-the-upstream-version.md), steps 6 to 9) or undo the edit, and build again.
 
@@ -144,7 +144,7 @@ Time: about 10 minutes of your attention. The rebuild takes seconds when only a 
 
    ```
    IMAGE                               ID             DISK USAGE   CONTENT SIZE   EXTRA
-   ldeo-ix-octave:ix15                 3a1cc772d8c2   9.74GB       4.54GB
+   ldeo-ix-octave:ix15                 754e1b1d1c24   9.74GB       4.54GB
    ldeo-ix-octave:ix15-before-update   d4ef88a3d74f   9.74GB       4.54GB
    ```
 
