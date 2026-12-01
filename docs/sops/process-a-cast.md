@@ -130,7 +130,7 @@ The steps below use the public example (station 3, cast name `003`). Use your ow
 
    Four things to know before you use it:
 
-   - It needs `results/003/checkpoints/` from an earlier full run. If the checkpoints are missing, nothing fails: the log says `Backtracking begin_step from 16 to 1`, the whole cast is processed again (216 seconds), and `provenance.json` still says `from_step` 16. Do not trust the restart time or the record in that case.
+   - It needs `results/003/checkpoints/` from an earlier full run, and specifically the checkpoint of the step before the one you ask for (for `--from-step 16`, `results/003/checkpoints/003_15.mat`). If it is missing, `ldeo-ix run` refuses with `cannot resume at step 16: results/003/checkpoints/003_15.mat does not exist (run the cast from step 1 first, and do not delete its checkpoints)` and exit code 2, and nothing is run. (LDEO_IX itself would quietly start again from step 1 in that case, with a record that still said step 16; the refusal prevents that.)
    - **The logs are overwritten.** After the restart, `V7/003.log` and `results/003/run.log` cover only steps 16 to 17 (80 and 150 lines instead of about 26,900 and 28,300), and the `warnings` column of `ldeo-ix report` shows 0. Judge a cast from a full run, or copy the logs first: `cp results/003/V7/003.log results/003/V7/003.full.log`.
    - The `Start_Time` line of the `.lad` header changes (here from `18: 0:45` to `17:36:23.313`); the profile itself is the same.
    - `provenance.json` describes only the last attempt. It records `from_step` and a summary of the earlier run in `resumed_from`.
