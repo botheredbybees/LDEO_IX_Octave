@@ -1,0 +1,13 @@
+cruise: P16N_2015
+root: .
+defaults:
+  ctd: {header_lines: 0, fields_per_line: 11, time_field: 1, pressure_field: 2, temperature_field: 3, salinity_field: 4, badvals: -999, time_base: 0}
+  nav: {header_lines: 0, fields_per_line: 11, time_field: 1, lat_field: 10, lon_field: 11, time_base: 0}
+casts:
+  - station: 3
+    name: "003"
+    ladcp: {down: ladcp/003DL000.000, up: ladcp/003UL000.000}
+    ctd: {cnv: ctd/003.2Hz}
+    nav: ctd/003.2Hz                   # the 2 Hz file also carries latitude and longitude (columns 10 and 11)
+    time: {start: "2015-04-11T17:36:23.312975Z", end: "2015-04-11T21:09:42.220459Z"}
+    position: {lat: -15.498335, lon: -150.19699}
