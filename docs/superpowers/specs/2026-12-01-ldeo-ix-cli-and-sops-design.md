@@ -27,7 +27,7 @@ The documentation lets that person do all of it without help from the authors.
 
 ## Non-goals
 
-- Replacing or modifying LDEO_IX itself. `ldeo_ix/` stays patched only as `CHANGES.md` lists.
+- Replacing or modifying LDEO_IX itself. `ldeo_ix/` stays patched only as the patch series and `CHANGES.md` record.
 - Running Octave natively without Docker (a reserved config field, not built in v1).
 - Any vessel-specific code in the package: fetching from a ship's data systems, report layouts, archive packaging.
 - Unattended publication. The tool processes and flags; a person decides whether a cast is good.
@@ -107,7 +107,7 @@ Exit codes: 0 all good, 1 one or more casts failed, 2 the configuration or an in
 ## Provenance record
 
 For every cast `run` writes `results/<cast name>/provenance.json`: package version, image digest, upstream repository and commit,
-the list of patches from `CHANGES.md`, the generated `set_cast_params.m`, a SHA-256 for every input file, the start and end
+the patch series applied (its `series` file lines, each with the hashes of the file it replaced and the file it made), the generated `set_cast_params.m`, a SHA-256 for every input file, the start and end
 time, and the Octave version. `ldeo-ix report` reads these. This is the record of "what code produced each profile" that a
 continuous multi-ship, multi-software time series needs.
 
@@ -121,7 +121,7 @@ Modelled on `free_underway_data`. All in this repository; the SOP copies are pub
   (`003.nc`) is the external reference the result is compared with. The example also lists the Python/Docker versions that have been
   tried.
 - `docs/vessel-data-preparation.md` (kept, updated): the input contract.
-- `docs/adapters.md`: how an organisation feeds its own data in, with the Nuyina scripts as the worked example.
+- `docs/adapters.md`: how an organisation feeds its own data in, with the Nuyina scripts, and the example's `prepare_ctd.py` (a binary 24 Hz Sea-Bird file turned into the 2 Hz ASCII file the package reads), as worked examples.
 - `docs/products.md`: what each output file and figure means and how to judge a cast.
 - `docs/sops/` (one task each, each starting with who does it, when, and what done looks like):
   `install`, `prepare-your-data`, `convert-ctd-and-sadcp`, `process-a-cast`, `check-the-results`, `process-a-cruise`,
