@@ -11,10 +11,12 @@ from ldeo_reference import compare, read_lad
 pytestmark = pytest.mark.docker
 EXAMPLE = os.environ.get("LDEO_IX_EXAMPLE")
 REFERENCE = Path(__file__).resolve().parents[1] / "examples" / "p16n_2015_cast003" / "reference" / "003.lad"
-# Measured against LDEO's archived solution (003.nc, IX_13beta): rms u 0.0640, v 0.0359 m/s, rounded up to the next
-# 0.005. This is a regression guard, not an accuracy claim: LDEO's solution also used 12 shipboard-ADCP profiles that
-# the example does not include (the NCEI file is NetCDF, which the package does not read), and it ran a different version.
-# The sister LADCP project's own Octave harness measured the same level for this cast without SADCP: u 0.068, v 0.030.
+# Measured against LDEO's archived solution (003.nc): rms u 0.0640, v 0.0359 m/s, rounded up to the next 0.005.
+# A regression guard, not an accuracy claim. Known differences from LDEO's run: it used 12 shipboard ADCP profiles
+# (its log: "found 12 SADCP profiles", "Check SADCP rms 0.018"); it ran IX_13beta, ours is IX_15; its navigation was per
+# scan where ours is a constant position; its cast window and magnetic declination differ (12.3 deg against IGRF 12.248).
+# We did not test which of these accounts for the gap. The sister LADCP project's Octave harness, using the same derived
+# CTD file and no SADCP, gives the same level (u 0.068, v 0.030), so the gap is not caused by this package's wrapper.
 MAX_RMS_U_AGAINST_LDEO = 0.065
 MAX_RMS_V_AGAINST_LDEO = 0.040
 

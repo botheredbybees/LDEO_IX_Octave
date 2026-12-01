@@ -33,9 +33,9 @@ The NCEI shipboard ADCP file is NetCDF, which the package does not read, so ther
 
 ## Agreement with LDEO's published solution
 
-Measured with `tests/ldeo_reference.py` (LDEO's u and v are interpolated linearly onto our 8 m depth grid, 535 levels): RMS difference **0.064 m/s in u and 0.036 m/s in v** (largest differences 0.14 and 0.11 m/s). In other words about 6 cm/s RMS in u and 3.5 cm/s in v.
+Measured with `tests/ldeo_reference.py` (LDEO's u and v are interpolated linearly onto our 8 m depth grid; 535 of 537 levels; one at each end lies outside LDEO's depth range): RMS difference **0.064 m/s in u and 0.036 m/s in v** (largest differences 0.14 and 0.11 m/s). In other words about 6 cm/s RMS in u and 3.5 cm/s in v.
 
-Why it is not closer: LDEO's solution also used 12 shipboard ADCP profiles as a constraint, which the example does not include, and it was processed with IX_13beta (ours is IX_15 under Octave). The sister LADCP project's own Octave harness found the same level independently for this cast without SADCP (u 0.068, v 0.030 m/s). The number is a **regression guard, not an accuracy claim**: `tests/test_docker_end_to_end.py` fails if a change moves the result beyond it.
+Known differences from LDEO's run: it used 12 shipboard ADCP profiles (its log: "found 12 SADCP profiles", "Check SADCP rms 0.018"); it ran IX_13beta, ours is IX_15; its navigation was per scan where ours is a constant position; its cast window and magnetic declination differ (12.3 deg against 12.248 deg from IGRF here). We did not test which of these accounts for the gap. The sister LADCP project's Octave harness, using the same derived CTD file and no SADCP, gives the same level (u 0.068, v 0.030 m/s), so the gap is not caused by this package's wrapper. The number is a **regression guard, not an accuracy claim**: `tests/test_docker_end_to_end.py` fails if a change moves the result beyond it.
 
 `reference/003.lad` is the profile from a full run (all 17 steps) of the released image; the Docker test checks that a new run reproduces it to 0.005 m/s. Re-running only the late steps (`ldeo-ix run --cast 3 --from-step 16`) leaves the same profile, but the `Start_Time` line in the `.lad` header then shows the cruise start time instead of the profile start, which is why the reference comes from a full run.
 
@@ -49,7 +49,7 @@ ldeo-ix run   -c p16n_2015_cast003/cruise.yaml
 
 The run takes about 3.5 minutes. The results are in `p16n_2015_cast003/results/003/` (`V7/003.lad` is the profile, `provenance.json` the record of the run). `MANIFEST.sha256` in the unpacked folder lists the SHA-256 of every input file.
 
-The data tarball is not in the repository. Its SHA-256: published with the 0.1.0 release.
+The data tarball is not in the repository. SHA-256 of the 0.1.0 tarball: `6444488ba2b12168328f24f1e3400ffe8af4ae5fa4e875978c09bcecb42ce481`. `scripts/make_example.sh` builds it reproducibly (sorted names, fixed times and owners, no gzip timestamp; checked with GNU tar 1.35 and gzip 1.12), so the same inputs give the same tarball. This SHA identifies the published tarball; `MANIFEST.sha256` inside it is the per-file check.
 
 To rebuild the tarball from the raw files: `python3 prepare_ctd.py 003_01.cnv ctd/003.2Hz`, gather the files listed in `files.txt` into one folder, then `scripts/make_example.sh examples/p16n_2015_cast003 <that folder> p16n_2015_cast003.tar.gz`.
 

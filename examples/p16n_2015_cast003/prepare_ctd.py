@@ -23,7 +23,8 @@ pathlib, sys).
 
 Adapted from the sister project's octave_harness/make_2hz_ctd.py: the repo-relative
 path constants became the two arguments and the final prints were added; the
-algorithm is unchanged. Original docstring follows.
+algorithm is unchanged. Original docstring follows. (The paths and file names it
+mentions belong to the sister LADCP project and are not part of this repository.)
 
 ---
 Generate LDEO_IX's expected `003.2Hz` ASCII CTD/nav file from the raw

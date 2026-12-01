@@ -4,13 +4,14 @@ import numpy as np
 
 def read_lad(path):
     rows = []
-    for line in open(path, encoding="latin-1"):
-        parts = line.split()
-        if len(parts) == 4:
-            try:
-                rows.append([float(x) for x in parts])
-            except ValueError:
-                pass
+    with open(path, encoding="latin-1") as handle:
+        for line in handle:
+            parts = line.split()
+            if len(parts) == 4:
+                try:
+                    rows.append([float(x) for x in parts])
+                except ValueError:
+                    pass
     return np.array(rows)
 
 
@@ -26,6 +27,8 @@ def compare(lad_path, nc_path) -> dict:
     order = np.argsort(z)
     z, u, v = z[order], u[order], v[order]
     covered = (mine[:, 0] >= z[0]) & (mine[:, 0] <= z[-1]) & np.isfinite(mine[:, 1]) & np.isfinite(mine[:, 2])
+    if not covered.any():
+        raise ValueError("no overlapping depth levels")
     depth = mine[covered, 0]
     du = mine[covered, 1] - np.interp(depth, z, u)
     dv = mine[covered, 2] - np.interp(depth, z, v)
