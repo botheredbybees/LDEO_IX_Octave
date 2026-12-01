@@ -178,6 +178,9 @@ def write_record(results, record) -> Path:
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             fh.write(body)
+        umask = os.umask(0)
+        os.umask(umask)
+        os.chmod(tmp, 0o666 & ~umask)                    # mkstemp makes it 0600; the other result files follow the umask
         os.replace(tmp, path)
     except BaseException:
         try:

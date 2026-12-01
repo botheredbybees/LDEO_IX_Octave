@@ -160,3 +160,9 @@ def test_an_unusable_root_is_a_problem_not_a_crash():
     d = doc()
     d["root"] = "~no-such-user-xyz/data"
     assert any(p.startswith("root:") for p in problems(d))
+
+
+def test_a_badvals_written_as_9e99_gets_the_yaml_hint():
+    d = doc()
+    d["defaults"]["ctd"]["badvals"] = "-9e+99"          # what PyYAML gives for `badvals: -9e+99`
+    assert any("write -9.0e+99" in p for p in problems(d))

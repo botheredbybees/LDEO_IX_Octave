@@ -159,7 +159,8 @@ def _fields(value, allowed, where, problems) -> dict:
         if key not in allowed:
             problems.append(f"{where}: unknown key {key!r}; the keys are {', '.join(allowed)}")
         elif isinstance(item, bool) or not isinstance(item, (int, float)):
-            problems.append(f"{where}.{key}: must be a number")
+            hint = " (YAML reads -9e99 as text: write -9.0e+99)" if isinstance(item, str) and key in _FLOAT_KEYS else ""
+            problems.append(f"{where}.{key}: must be a number{hint}")
         elif key in _FLOAT_KEYS:
             out[key] = float(item)
         elif not isinstance(item, int):

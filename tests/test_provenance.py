@@ -118,3 +118,13 @@ def test_resume_link_carries_the_lineage_past_a_never_started_attempt():
     assert provenance.resume_link({"cast": "c4", "container_started": False, "resumed_from": None}, "c4") is None
     started_failed = {"cast": "c4", "image": {"id": "sha256:a"}, "error": "OSError: x", "exit_code": 1}
     assert provenance.resume_link(started_failed, "c4")["image"] == {"id": "sha256:a"}
+
+
+def test_the_record_file_follows_the_umask_not_mkstemp_0600(tmp_path):
+    import os
+    old = os.umask(0o022)
+    try:
+        path = provenance.write_record(tmp_path, {"cast": "c"})
+    finally:
+        os.umask(old)
+    assert (path.stat().st_mode & 0o777) == 0o644
