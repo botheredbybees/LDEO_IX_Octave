@@ -14,10 +14,14 @@ You do not need to have seen this project before. Where a term is new, the proce
 | [Process one cast](process-a-cast.md) | The same person | When the check passes | 3.5 to 4.5 minutes per cast |
 | [Check the results of a cast](check-the-results.md) | An oceanographer or experienced data officer | After every run, before anyone uses a cast | About 20 minutes per cast at first (an estimate) |
 | [Process a whole cruise](process-a-cruise.md) | The data officer for the cruise | When many casts are ready, or the cruise is reprocessed | Per-cast time multiplied by the number of casts |
+| [Use the web form](use-the-web-form.md) | Someone learning, or with one cast to do by hand | When you want to try a cast without writing `cruise.yaml` (not for real work) | 10 seconds to start; 10 to 15 minutes to fill in a cast (an estimate); about 4 minutes to process the file it writes |
+| [Update the package and the image](update-the-image.md) | Whoever looks after the processing machine | When a new version of this repository is published, between casts | About 10 minutes, plus the example test (4 minutes) and one run of each cast you compare |
+| [Change the upstream LDEO_IX version](change-the-upstream-version.md) | The maintainer | When the LDEO_IX authors publish a new release | A few seconds to try the build; half an hour to a day to remake the patches; 4 minutes for each cast you compare |
+| [Troubleshoot a failed check, run or build](troubleshoot.md) | Whoever ran the command that failed | When a command prints `error:`, a cast is `FAILED`, or a profile looks wrong | 5 to 15 minutes, and about 5 more to collect what a maintainer needs |
+| [Roll back to an earlier image, and remove what you no longer need](rollback-and-uninstall.md) | Whoever looks after the processing machine | When a new image is not accepted, or when a cruise or the installation is finished | About 5 minutes for each part, plus 4 minutes to process a cast again |
+| [Release a new version](release.md) | The maintainer | Before every release | About 10 minutes of tests and 5 for the tarball, plus half a day to a day to walk through every procedure (an estimate) |
 
-Six more procedures (use the web form, update the image, change the upstream version, troubleshoot, roll back and uninstall, release) are added in the same folder.
-
-Do them in the order of the table the first time.
+Do the first six in the order of the table the first time. The other six are for the occasions their "When" line names; the last two ("Change the upstream version" and "Release") are for the maintainers.
 
 ## The template every procedure follows
 

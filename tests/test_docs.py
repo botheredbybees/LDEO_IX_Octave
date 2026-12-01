@@ -37,7 +37,6 @@ def test_every_documented_flag_exists_in_that_subcommand():
                 assert flag in options, f"{doc.name}: ldeo-ix {command} has no flag {flag}"
 
 
-@pytest.mark.xfail(strict=True, reason="SOPs are written in Tasks 13 and 14; Task 14 removes this marker")
 def test_each_sop_has_the_standard_headings_in_order():
     assert len(SOPS) >= 13, "the index (README.md) and twelve SOPs"
     for sop in SOPS:
