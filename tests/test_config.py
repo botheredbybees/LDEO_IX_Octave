@@ -141,3 +141,22 @@ def test_select_returns_all_or_the_named_casts_and_refuses_an_unknown_one():
     with pytest.raises(ConfigError) as exc:
         cruise.select([99])
     assert "no cast 99" in exc.value.problems[0] and "4" in exc.value.problems[0]
+
+
+@pytest.mark.parametrize("path", ["ladcp/a\nsystem('id')", "a\0b", "a\rb", ".", "./"])
+def test_a_path_that_would_break_the_octave_file_or_names_the_root_is_refused(path):
+    assert any("nav" in p for p in problems(doc(nav=path)))
+
+
+def test_names_that_differ_only_in_case_are_duplicates():
+    d = doc()
+    other = dict(d["casts"][0])
+    other.update({"station": 5, "name": "in2026_v01_004"})
+    d["casts"].append(other)
+    assert any("appears twice" in p for p in problems(d))
+
+
+def test_an_unusable_root_is_a_problem_not_a_crash():
+    d = doc()
+    d["root"] = "~no-such-user-xyz/data"
+    assert any(p.startswith("root:") for p in problems(d))

@@ -104,8 +104,12 @@ def parse_cruise(doc, base: Path, source: Path | None = None) -> Cruise:
         name = ""
     root_raw = doc.get("root")
     if isinstance(root_raw, str) and root_raw.strip():
-        root = Path(root_raw).expanduser()
-        root = (root if root.is_absolute() else Path(base) / root).resolve()
+        try:
+            root = Path(root_raw).expanduser()
+            root = (root if root.is_absolute() else Path(base) / root).resolve()
+        except (RuntimeError, ValueError, OSError) as exc:
+            problems.append(f"root: cannot use {root_raw!r} ({exc})")
+            root = Path(base)
     else:
         problems.append("root: the folder that holds your data is required")
         root = Path(base)
@@ -134,9 +138,9 @@ def parse_cruise(doc, base: Path, source: Path | None = None) -> Cruise:
             continue
         if cast.station in stations:
             problems.append(f"station {cast.station} appears twice")
-        if cast.name in names:
-            problems.append(f"name {cast.name!r} appears twice")
-        stations[cast.station] = names[cast.name] = True
+        if cast.name.lower() in names:
+            problems.append(f"name {cast.name!r} appears twice (names that differ only in case would overwrite each other on macOS)")
+        stations[cast.station] = names[cast.name.lower()] = True
         casts.append(cast)
 
     if problems:
@@ -173,9 +177,16 @@ def _rel(value, where, problems) -> str:
     if not isinstance(value, str) or not value.strip():
         problems.append(f"{where}: a file path is required")
         return ""
+    if any(ord(ch) < 32 or ord(ch) == 127 for ch in value):
+        # paths are written into set_cast_params.m, which Octave runs: a newline would start a new statement
+        problems.append(f"{where}: must not contain control characters such as a newline, not {value!r}")
+        return ""
     path = PurePosixPath(value.replace("\\", "/"))
     if path.is_absolute() or ".." in path.parts or _DRIVE.match(value.strip()):
         problems.append(f"{where}: must be a relative path inside the root folder, not {value!r}")
+        return ""
+    if path.as_posix() == ".":
+        problems.append(f"{where}: must name a file, not the root folder itself")
         return ""
     return path.as_posix()
 
