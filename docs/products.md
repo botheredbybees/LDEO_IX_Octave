@@ -24,7 +24,7 @@ results/003/
 | `set_cast_params.m` | The file LDEO_IX reads to learn the cast's settings, generated from `cruise.yaml`. It is the same file the web form writes. Keys such as `p.btrk_mode = 3;` and `p.btrk_used = 1;` are always written with those values. A copy is also stored inside `provenance.json`. |
 | `quick_convert/<name>.UNVALIDATED_QUICKCONVERT.cnv` | The CTD file converted from `.hex` and `.XMLCON` by the image's quick-convert. The name says what it is: it has not been checked against Sea-Bird's own software. |
 | `sadcp_convert/<instrument>.SADCP.mat` | The shipboard ADCP data converted from a CODAS `contour/` folder to the `.mat` file LDEO_IX reads. |
-| `checkpoints/<name>_N.mat` | LDEO_IX's state after step N (N = 1 to 16). `<name>_0.mat` is a small marker file. `ldeo-ix run --from-step K` loads the checkpoint of step K-1 (and refuses to start, exit code 2, if that file is missing); checkpoints after the restart point are deleted. **These files are large**: for the example cast, 1.1 GB in total (41 MB for the first, 121 MB for the last). They can be deleted once you will not use `--from-step`. |
+| `checkpoints/<name>_N.mat` | LDEO_IX's state after step N (N = 1 to 16). `<name>_0.mat` is a small marker file. `ldeo-ix run --from-step K` loads the checkpoint of step K-1 (and refuses to start, exit code 2, if that file is missing or if an input file differs from the hashes in `provenance.json`, which means the checkpoints were made from other data); checkpoints after the restart point are deleted. **These files are large**: for the example cast, 1.1 GB in total (41 MB for the first, 121 MB for the last). They can be deleted once you will not use `--from-step`. |
 | `V7/<name>.lad` | The velocity profile: the result. See below. |
 | `V7/<name>.bot` | The bottom-track velocities LDEO_IX holds for the cast, one row each: depth, u, v and an error (columns `z:u:v:err`), with `Bottom depth` in the header. It is only written when bottom-track data exist. |
 | `V7/<name>.log` | LDEO_IX's own record of the steps that were run (Octave's `diary`). The place to look when you judge a cast. For the example, 26,889 lines. **After a run resumed with `--from-step K` it covers only steps K to 17** (80 lines after `--from-step 16`, and `run.log` is overwritten the same way), so judge a cast from a full run, or keep a copy of the earlier log before you resume. |
@@ -72,7 +72,7 @@ One JSON object per cast. Its `schema` is 1. New fields may be added in later ve
 | `inputs_changed_during_run` | The input files whose hash differed before and after the run. It should be an empty list. It is absent when no container was started. |
 | `set_cast_params` | The SHA-256 and the full text of the generated `set_cast_params.m`. |
 
-With this record, two profiles can be compared by what made them: same image id, same upstream commit, same input hashes.
+With this record, two profiles can be compared by what made them: same image id, same upstream commit, same input hashes. A resume (`--from-step`) is only allowed when the current input hashes equal the ones in the earlier record, so the `inputs` of a record always describe the data its checkpoints were made from.
 
 ## How to judge a cast
 

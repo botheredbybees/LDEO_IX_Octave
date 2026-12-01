@@ -160,7 +160,7 @@ A bug in the tool itself (an unexpected exception) prints a Python traceback and
 | Command | What it does |
 |---|---|
 | `ldeo-ix check` | Validates `cruise.yaml` and every file it names (including the LADCP clock against the cast times, the navigation coverage, and that Docker and the image are there). Runs nothing. Prints every problem. |
-| `ldeo-ix run` | Runs `ldeo-ix check`, then processes the casts, one container each, and writes `results/<cast>/provenance.json`. `--cast N` (repeatable) selects stations; `--from-step K` resumes at `process_cast` step K from the earlier checkpoints (the cast's `V7/<name>.log` and `run.log` then cover only steps K to 17, so judge a cast from a full run or keep a copy of the earlier log). |
+| `ldeo-ix run` | Runs `ldeo-ix check`, then processes the casts, one container each, and writes `results/<cast>/provenance.json`. `--cast N` (repeatable) selects stations; `--from-step K` resumes at `process_cast` step K from the earlier checkpoints (refused when an input file has changed since they were made; the cast's `V7/<name>.log` and `run.log` then cover only steps K to 17, so judge a cast from a full run or keep a copy of the earlier log). |
 | `ldeo-ix report` | One table of every cast and its provenance record. Needs no Docker. |
 | `ldeo-ix build` | Builds the image from the repository clone. `--tag` names it; `--upstream-ref` builds another upstream commit. |
 | `ldeo-ix pull IMAGE` | A plain `docker pull`, for an image someone else has published. |

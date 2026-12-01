@@ -193,6 +193,10 @@ def test_from_step_17_is_accepted_when_the_checkpoint_exists(tmp_path, capsys):
     checkpoints = tmp_path / "data" / "results" / "c4" / "checkpoints"
     checkpoints.mkdir(parents=True)
     (checkpoints / "c4_16.mat").write_text("x")
+    assert cli.main(["run", "-c", str(path), "--from-step", "17"], docker=fake) == 2 and fake.runs == []   # no provenance.json yet
+    assert "inputs have changed" in capsys.readouterr().out
+    assert cli.main(["run", "-c", str(path)], docker=fake) == 0 and fake.runs == ["c4"]               # a full run writes the record
+    fake.runs.clear()
     assert cli.main(["run", "-c", str(path), "--from-step", "17"], docker=fake) == 0 and fake.runs == ["c4"]
 
 

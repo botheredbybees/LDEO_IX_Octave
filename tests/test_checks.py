@@ -1,4 +1,5 @@
 import datetime as dt
+import json
 
 import pytest
 
@@ -167,14 +168,79 @@ def test_an_image_without_an_id_is_one_error_in_check_cruise(tmp_path):
     assert checks.check_docker(FakeDocker(), "t") == []
 
 
+def _checkpoint(cruise, step=15):
+    folder = cruise.root / "results" / "c4" / "checkpoints"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / f"c4_{step}.mat").write_text("x")
+
+
+def _record(cruise, **over):
+    from ldeo_ix_octave import provenance
+    record = {"cast": "c4", "exit_code": 0, "container_started": True, "inputs": provenance.hash_inputs(cruise, cruise.casts[0])}
+    record.update(over)
+    (cruise.root / "results" / "c4").mkdir(parents=True, exist_ok=True)
+    (cruise.root / "results" / "c4" / "provenance.json").write_text(json.dumps(record))
+
+
 def test_resuming_needs_the_previous_steps_checkpoint(tmp_path):
     cruise = build(tmp_path)
     assert checks.check_resume(cruise, cruise.casts, 1) == []
     problems = checks.check_resume(cruise, cruise.casts, 16)
     assert len(problems) == 1 and problems[0].level == "error" and "c4_15.mat" in problems[0].message
-    (cruise.root / "results" / "c4" / "checkpoints").mkdir(parents=True)
-    (cruise.root / "results" / "c4" / "checkpoints" / "c4_15.mat").write_text("x")
+    _checkpoint(cruise)
+    _record(cruise)
     assert checks.check_resume(cruise, cruise.casts, 16) == []
+
+
+def test_resuming_after_an_input_changed_is_refused_naming_the_file(tmp_path):
+    cruise = build(tmp_path)
+    _checkpoint(cruise)
+    _record(cruise)
+    (cruise.root / "nav" / "004.navtable").write_text("0 -63.5 141.2\n10 -63.5 141.2\n")
+    problems = checks.check_resume(cruise, cruise.casts, 16)
+    assert len(problems) == 1 and problems[0].level == "error" and problems[0].cast == 4
+    assert "cannot resume at step 16: the inputs have changed since the checkpoints were made (nav/004.navtable)" in problems[0].message
+    assert "run the cast from step 1" in problems[0].message
+
+
+def test_resuming_without_a_readable_record_is_refused(tmp_path):
+    cruise = build(tmp_path)
+    _checkpoint(cruise)
+    problems = checks.check_resume(cruise, cruise.casts, 16)           # no provenance.json at all
+    assert len(problems) == 1 and "inputs have changed" in problems[0].message and "provenance.json" in problems[0].message
+    (cruise.root / "results" / "c4" / "provenance.json").write_text("{not json")
+    assert len(checks.check_resume(cruise, cruise.casts, 16)) == 1
+    _record(cruise, inputs="nonsense")
+    assert len(checks.check_resume(cruise, cruise.casts, 16)) == 1
+
+
+def test_a_record_that_itself_resumed_is_compared_by_its_own_inputs(tmp_path):
+    cruise = build(tmp_path)
+    _checkpoint(cruise)
+    _record(cruise, from_step=10, resumed_from={"inputs": {"ladcp/004dn.000": "old"}})
+    assert checks.check_resume(cruise, cruise.casts, 16) == []
+
+
+def test_an_attempt_that_never_started_does_not_vouch_for_the_checkpoints(tmp_path):
+    """The runner hashes the inputs now even when no container ran, so such a record must not hide an input change."""
+    from ldeo_ix_octave import provenance
+    cruise = build(tmp_path)
+    _checkpoint(cruise)
+    old = provenance.hash_inputs(cruise, cruise.casts[0])
+    (cruise.root / "nav" / "004.navtable").write_text("0 -63.5 141.2\n10 -63.5 141.2\n")       # changed after the real run
+    _record(cruise, container_started=False, exit_code=1, from_step=1)                       # then a refused attempt, hashed now
+    assert len(checks.check_resume(cruise, cruise.casts, 16)) == 1
+    _record(cruise, container_started=False, exit_code=1, from_step=16, resumed_from={"inputs": old})
+    problems = checks.check_resume(cruise, cruise.casts, 16)
+    assert len(problems) == 1 and "nav/004.navtable" in problems[0].message
+
+
+def test_a_file_that_changed_during_the_earlier_run_counts_as_changed(tmp_path):
+    cruise = build(tmp_path)
+    _checkpoint(cruise)
+    _record(cruise, inputs_changed_during_run=["ctd/004.hex"])
+    problems = checks.check_resume(cruise, cruise.casts, 16)
+    assert len(problems) == 1 and "ctd/004.hex" in problems[0].message
 
 
 def test_a_link_that_leaves_the_root_is_an_error_at_check_time(tmp_path):

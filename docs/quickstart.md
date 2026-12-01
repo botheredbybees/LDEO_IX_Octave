@@ -131,7 +131,7 @@ If you only want to re-run the last steps, `--from-step K` restarts at step K fr
 ldeo-ix run --cast 3 --from-step 16
 ```
 
-This took 7 seconds here and ended with `-- cast 3: ok in 7 s`. Three things to know.
+This took 7 seconds here and ended with `-- cast 3: ok in 7 s`. It is refused (exit code 2, nothing is run) when the checkpoint of step K-1 is missing, and also when any input file differs from the one the checkpoints were made from (the check compares the file hashes with the cast's `provenance.json`): after changing an input, run the cast from step 1. Three things to know.
 
 1. The profile is the same, but the `Start_Time` line in the `.lad` header can change (here from `18: 0:45` to `17:36:23.313`, which is the cast's `time.start`, the first CTD scan in this example, instead of the profile start).
 2. `provenance.json` is rewritten for the last attempt only: it records `from_step` and a `resumed_from` block with the summary of the run it resumed (the block is `null` when there was no usable earlier record), so one record never describes more than the latest attempt.

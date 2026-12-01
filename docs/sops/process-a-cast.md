@@ -128,9 +128,10 @@ The steps below use the public example (station 3, cast name `003`). Use your ow
    1 of 1 cast(s) processed
    ```
 
-   Four things to know before you use it:
+   Five things to know before you use it:
 
    - It needs `results/003/checkpoints/` from an earlier full run, and specifically the checkpoint of the step before the one you ask for (for `--from-step 16`, `results/003/checkpoints/003_15.mat`). If it is missing, `ldeo-ix run` refuses with `cannot resume at step 16: results/003/checkpoints/003_15.mat does not exist (run the cast from step 1 first, and do not delete its checkpoints)` and exit code 2, and nothing is run. (LDEO_IX itself would quietly start again from step 1 in that case, with a record that still said step 16; the refusal prevents that.)
+   - **The input files must be the ones the checkpoints were made from.** `ldeo-ix run --from-step` compares the SHA-256 of every input file with the hashes in the cast's `results/003/provenance.json`, and refuses (exit code 2, nothing run) with `cannot resume at step 16: the inputs have changed since the checkpoints were made (nav/003.navtable); run the cast from step 1` when a file differs, or when there is no readable `provenance.json` to compare with. Resuming would otherwise carry the old data forward while the new record listed the new hashes. After you change an input, run the cast from step 1.
    - **The logs are overwritten.** After the restart, `V7/003.log` and `results/003/run.log` cover only steps 16 to 17 (80 and 150 lines instead of about 26,900 and 28,300), and the `warnings` column of `ldeo-ix report` shows 0. Judge a cast from a full run, or copy the logs first: `cp results/003/V7/003.log results/003/V7/003.full.log`.
    - The `Start_Time` line of the `.lad` header changes (here from `18: 0:45` to `17:36:23.313`); the profile itself is the same.
    - `provenance.json` describes only the last attempt. It records `from_step` and a summary of the earlier run in `resumed_from`.

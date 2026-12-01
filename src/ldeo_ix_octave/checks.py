@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
-from ldeo_ix_octave import pd0
+from ldeo_ix_octave import pd0, provenance
 
 _UTC = dt.timezone.utc
 
@@ -48,18 +48,49 @@ def check_docker(docker, tag) -> list:
 
 
 def check_resume(cruise, selected, from_step) -> list:
-    """`run --from-step K` (K > 1) needs the checkpoint written after step K-1. Without it LDEO_IX falls back to an earlier
-    checkpoint or to step 1 and reprocesses, while the provenance record would still say it resumed at K."""
+    """`run --from-step K` (K > 1) needs the checkpoint written after step K-1, and that checkpoint must have been made from the
+    inputs as they are now. Without the checkpoint LDEO_IX falls back to an earlier one or to step 1 and reprocesses, while the
+    provenance record would still say it resumed at K. With changed inputs it would carry the old data forward while the new
+    record listed the new hashes."""
     if from_step <= 1:
         return []
     out = []
     for cast in selected:
-        needed = Path(cruise.root) / "results" / cast.name / "checkpoints" / f"{cast.name}_{from_step - 1}.mat"
+        results = Path(cruise.root) / "results" / cast.name
+        needed = results / "checkpoints" / f"{cast.name}_{from_step - 1}.mat"
         if not needed.is_file():
             out.append(Problem("error", cast.station,
                                f"cannot resume at step {from_step}: results/{cast.name}/checkpoints/{cast.name}_{from_step - 1}.mat "
                                f"does not exist (run the cast from step 1 first, and do not delete its checkpoints)"))
+            continue
+        changed = _inputs_changed_since_checkpoints(cruise, cast, results)
+        if changed:
+            out.append(Problem("error", cast.station,
+                               f"cannot resume at step {from_step}: the inputs have changed since the checkpoints were made ({changed}); "
+                               f"run the cast from step 1"))
     return out
+
+
+def _inputs_changed_since_checkpoints(cruise, cast, results) -> str:
+    """The input paths whose content differs from what the checkpoints were made from, as text; "" when none differ.
+
+    The checkpoints were made by the latest run that started a container; its provenance.json lists the input hashes taken before
+    it. A record of an attempt that never started a container hashed the inputs only at that moment, so it proves nothing: the
+    inputs of the attempt it resumed (carried in resumed_from) are used instead, and with none the answer is "cannot tell"."""
+    record = provenance.read_record(results)
+    if record is None:
+        return "there is no readable provenance.json to compare with"
+    held = record.get("inputs")
+    during = record.get("inputs_changed_during_run")
+    if record.get("container_started") is False:
+        carried = record.get("resumed_from")
+        held, during = (carried.get("inputs"), None) if isinstance(carried, dict) else (None, None)
+    if not isinstance(held, dict):
+        return "the provenance.json does not say which inputs the checkpoints came from"
+    now = provenance.hash_inputs(cruise, cast)
+    differ = sorted({rel for rel in set(held) | set(now) if held.get(rel) != now.get(rel)}
+                    | {rel for rel in (during if isinstance(during, list) else []) if isinstance(rel, str)})
+    return ", ".join(differ)
 
 
 def _check_cast(cruise, cast) -> list:
