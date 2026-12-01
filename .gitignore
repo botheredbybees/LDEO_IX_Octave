@@ -12,3 +12,7 @@ test_data/*
 
 .superpowers/
 nuyina_data/
+*.egg-info/
+build/
+dist/
+results/

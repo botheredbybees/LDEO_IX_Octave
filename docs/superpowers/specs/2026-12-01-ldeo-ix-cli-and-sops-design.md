@@ -1,7 +1,7 @@
 # `ldeo-ix` command and SOP set for data officers at other organisations — Design
 
 Date: 2026-12-01
-Status: Draft for review
+Status: Approved (decisions of 2026-12-01 applied)
 
 ## Context
 
@@ -53,9 +53,12 @@ provides one command, `ldeo-ix`. The host-side code needs only Python, PyYAML an
   `process_cast`. It calls the webapp's Python modules directly, so no HTTP server and no port are needed. The web form is
   unchanged and remains available as `ldeo-ix form`.
 - **Image**: built from this repository with `ldeo-ix build` (Docker and internet at build time). The upstream source is a build
-  setting: `upstream: {repo: github.com/athurnherr/LDEO_IX, ref: ecfda32}` in `image.yaml`, defaulting to IX_15. The patches that
-  apply to each upstream ref are listed in `CHANGES.md` and applied by the build; a ref the patches do not apply to fails the
-  build with a message, it is not built partly patched. `ldeo-ix pull` fetches a published image instead (only once one exists).
+  setting: `upstream: {repo: github.com/athurnherr/LDEO_IX, ref: ecfda32}` in `image.yaml`, defaulting to IX_15. The patches for
+  each upstream series are a byte-exact patch series, `patches/<series>/series`, listing `replace|add|delete <path> <base sha256>
+  <new sha256>` with the replacement files beside it. The build applies the series to the upstream checkout and refuses a ref whose
+  files do not match the recorded base hashes: it fails with a message, it is not built partly patched. `CHANGES.md` stays the
+  human-readable list and is not parsed. `ldeo-ix pull IMAGE` is a plain `docker pull` of an image someone has published; no image is
+  published by this plan.
 
 ## `cruise.yaml`
 
@@ -92,10 +95,10 @@ casts:
 
 | Command | What it does |
 |---|---|
-| `ldeo-ix check [--cast N]` | Validates the file and every input before anything runs: files exist and are readable, the CTD source is one of the allowed forms, nav is all-numeric and covers the cast, the cast times fall inside the nav and CTD time ranges, the LADCP up and down files come from the stated deployment (PD0 clock check, since a file name is not evidence), Docker and the image are present. Prints every problem, not only the first. |
+| `ldeo-ix check [--cast N]` | Validates the file and every input before anything runs: files exist and are readable, the CTD source is one of the allowed forms, nav is all-numeric and covers the cast (elapsed seconds from `time.start`, when `nav.time_base` is 0), the LADCP up and down files come from the stated deployment (PD0 clock check against the cast window, since a file name is not evidence), Docker and the image are present. CTD time coverage is not checked in v1, because the CTD time base varies between formats. Prints every problem, not only the first. |
 | `ldeo-ix run [--cast N] [--from-step K]` | Processes the selected casts (default all), one container each, in order. Output goes to `<root>/results/<cast name>/`. A failed cast does not stop the others; the exit code is 1 if any failed. Root-owned files from container failures are avoided by running the container as the calling user. |
-| `ldeo-ix report` | One table per cruise: cast, status, steps reached, bottom depth and the solution's headline numbers, warnings from the run, and the paths to the output files and figures. |
-| `ldeo-ix build` / `pull` | Build or fetch the image. |
+| `ldeo-ix report` | One table per cruise: cast, status, finish time, warning count, image id and upstream ref, read from the provenance records. Bottom depth and the solution's headline numbers are left out of v1 (no verified parse of the result files yet). |
+| `ldeo-ix build` / `pull IMAGE` | `build` builds the image and needs a clone of this repository (the Dockerfile and `ldeo_ix/` are not in the pip package): `pip install .` from the clone gives the command, and `ldeo-ix build` finds the clone. `pull IMAGE` is a plain `docker pull`. |
 | `ldeo-ix form` | Starts the web form (the existing web application). |
 | `ldeo-ix version` | Package version, image tag and digest, upstream ref. |
 
@@ -113,8 +116,10 @@ continuous multi-ship, multi-software time series needs.
 Modelled on `free_underway_data`. All in this repository; the SOP copies are published to Confluence from a release tag.
 
 - `README.md`: what it is and is not, the licence position, install, a five-minute example.
-- `docs/quickstart.md`: the example in full, using `examples/fake_cruise` (one small public cast from `test_data/sources.md`,
-  with its expected output hashes), and the Python/Docker versions that have been tried.
+- `docs/quickstart.md`: the example in full, using `examples/p16n_2015_cast003` (GO-SHIP P16N 2015 station 3, the public cast this
+  project was developed and validated against). The data are a release asset, not committed, and LDEO's own archived solution
+  (`003.nc`) is the external reference the result is compared with. The example also lists the Python/Docker versions that have been
+  tried.
 - `docs/vessel-data-preparation.md` (kept, updated): the input contract.
 - `docs/adapters.md`: how an organisation feeds its own data in, with the Nuyina scripts as the worked example.
 - `docs/products.md`: what each output file and figure means and how to judge a cast.
@@ -126,8 +131,8 @@ Modelled on `free_underway_data`. All in this repository; the SOP copies are pub
 
 - Unit tests for the configuration (valid files, each refusal), the checks, the command line and the provenance record, run
   without Docker.
-- A Docker test, marked so it is skipped without Docker: `examples/fake_cruise` processed end to end, compared with stored
-  reference numbers (not byte equality, since plotting stubs and Octave versions differ).
+- A Docker test, marked so it is skipped without Docker: `examples/p16n_2015_cast003` processed end to end, compared with LDEO's
+  archived solution as the reference numbers (not byte equality, since plotting stubs and Octave versions differ).
 - The existing comparison against the seven validated Nuyina casts and the 2019 solutions stays a manual check recorded in
   `CHANGES.md`; its inputs are not public.
 - Each SOP is followed once, as written, on a clean machine before release.
@@ -157,5 +162,4 @@ Modelled on `free_underway_data`. All in this repository; the SOP copies are pub
 
 - Package name on PyPI, if it is ever published (`ldeo-ix-octave` is free at the time of writing, unchecked).
 - Whether the web form's own tests move under `tests/` or stay in `webapp/tests/` (stay, unless the move is free).
-- The exact list of `extra` settings beyond `zbottom` and `ctdmaxlag`; to be taken from the casts already processed.
-- Which small public cast becomes `examples/fake_cruise` (the Aurora Australis casts in `test_data/sources.md` are CC BY 4.0 but their size and completeness are not yet checked).
+- Further `extra` settings beyond `zbottom` and `ctdmaxlag` are added as real casts need them, each with a test (see "`cruise.yaml`").
