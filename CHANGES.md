@@ -4,11 +4,23 @@
 provenance), patched only where needed to run under GNU Octave 9.2 instead
 of MATLAB. Every change is listed here; nothing else was touched.
 
+## ldeo-ix command (0.1.0)
+
+Added around `ldeo_ix/`, which this release does not change by a single byte.
+
+- **New package `src/ldeo_ix_octave/`** (installed with `pip install .`; command `ldeo-ix`): `check`, `run`, `report`, `form`, `build`, `pull` and `version`, driven by a `cruise.yaml`. It writes one `job.json` per cast, runs one container per cast, and records `provenance.json` for each run. `ldeo-ix build --upstream-ref` clones the upstream with `core.autocrlf` off. Docs: `docs/quickstart.md`, `docs/sops/`.
+- **Dockerfile additions**: build arguments `LDEO_IX_UPSTREAM_REPO`, `LDEO_IX_UPSTREAM_REF` (default `ecfda32c8760d017cb17803db884d62f965c07ac`) and `LDEO_IX_SERIES` (default `ix15`); the same three as `ENV`; the image `LABEL`s `ldeo-ix.upstream.repo`, `ldeo-ix.upstream.ref` and `ldeo-ix.series`; the package copied to `/opt/ldeo_ix_octave/`; the in-image entrypoint `ldeo-ix-run` (`/usr/local/bin/ldeo-ix-run`); and the patch list `/opt/patches/series`. `image.yaml` holds the same defaults.
+- **`.dockerignore`** now also excludes `test_data/`, `nuyina_data/`, virtual environments, `results/`, `__pycache__/`, `.pytest_cache/`, `.superpowers/`, `*.egg-info/` and `docs/` (build context 1.8 MB).
+- **`patches/ix15/`**: the patch series for the IX_15 baseline (`series`, whole-file replacements in `files/`, readable diffs in `diffs/`). Each step is guarded by the SHA-256 of the upstream file it replaces. Upstream `ecfda32` plus this series reproduces `ldeo_ix/` byte for byte; the test is `tests/test_stage.py` (marked `network`, it clones the upstream). `scripts/make_patches.py` regenerates the series.
+- **Web app (`webapp/`)**: `set_cast_params.m` can carry named extra settings (`extra_params`, written as `p.<name>`; the names must be plain identifiers and the values finite numbers). `ldeo-ix` uses it for `p.zbottom` and `p.ctdmaxlag` (`extra:` in `cruise.yaml`, which accepts only those two). A CTD or SADCP file picked with Browse in the web form is now written with its mount in front; before this the path was written bare and LDEO_IX ran without the CTD data and said nothing.
+- **Equivalence check, 2026-12-01**: `ldeo-ix run` and the old `scripts/process_cast.sh` gave an identical `.lad` and `.bot` for the same inputs and the same image (a Nuyina 202324050 cast, 006, run without `zbottom`, which the script cannot pass). `scripts/process_cast.sh` is removed in this release.
+- **Example agreement, 2026-12-01**: the public GO-SHIP P16N 2015 cast 003 (`examples/p16n_2015_cast003/`) differs from LDEO's archived solution by an RMS of 0.064 m/s in u and 0.036 m/s in v (535 of 537 levels). This is a regression guard, not an accuracy claim; the end-to-end test fails if a change moves it beyond 0.065 and 0.040 m/s.
+
 ## Current baseline: upstream LDEO_IX IX_15 (2026-10-30, NDO-1116)
 
 `ldeo_ix/` is now the upstream tree at `athurnherr/LDEO_IX` commit `ecfda32` (release IX_15,
 25 June 2024; published 23 August 2024), copied unchanged except for the files below and with the
-Mercurial metadata (`.hgignore`, `.hgtags`) removed. It replaces the older snapshot described in
+Mercurial metadata (`.hgignore`, `.hgtags` and `geomag/.hgignore`) removed. It replaces the older snapshot described in
 "Baseline provenance and comparison with upstream IX_15" further down. Patches applied on top of
 IX_15, all in `ldeo_ix/`:
 
