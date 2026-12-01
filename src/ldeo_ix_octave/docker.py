@@ -71,15 +71,15 @@ class Docker:
         return None
 
     def has_image(self, tag) -> bool:
-        done = self._query("image", "inspect", tag)
+        done = self._query("image", "inspect", "--", tag)
         return done is not None and done.returncode == 0
 
     def image_id(self, tag) -> str:
-        done = self._query("image", "inspect", "--format", "{{.Id}}", tag)
+        done = self._query("image", "inspect", "--format", "{{.Id}}", "--", tag)
         return done.stdout.strip() if done is not None and done.returncode == 0 else ""
 
     def image_labels(self, tag) -> dict:
-        done = self._query("image", "inspect", "--format", "{{json .Config.Labels}}", tag)
+        done = self._query("image", "inspect", "--format", "{{json .Config.Labels}}", "--", tag)
         if done is None or done.returncode != 0:
             return {}
         try:

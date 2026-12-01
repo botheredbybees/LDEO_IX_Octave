@@ -8,9 +8,17 @@ import pytest
 from fakes import FakeDocker
 from ldeo_ix_octave import build as build_mod, cli
 from pd0_fixtures import write_pd0
-from test_build import ctx
 import datetime as dt
 import yaml
+
+
+def ctx(tmp_path):
+    """A minimal repository clone for `ldeo-ix build --context`."""
+    c = tmp_path / "ctx"
+    (c / "ldeo_ix").mkdir(parents=True)
+    (c / "Dockerfile").write_text("FROM x\n")
+    (c / "image.yaml").write_text("series: ix15\nupstream:\n  repo: https://example/ldeo\n  ref: abc123\n")
+    return c
 
 
 def make_cruise(tmp_path, ctd_present=True):
@@ -293,11 +301,12 @@ def test_the_form_gets_a_check_and_a_work_folder(tmp_path, capsys):
     assert (tmp_path / "data" / "form_work").is_dir()
 
 
-def test_ctrl_c_and_sigterm_while_the_form_runs(tmp_path):
+def test_ctrl_c_stops_the_form_normally_and_sigterm_exits_143(tmp_path, capsys):
     def boom():
         raise KeyboardInterrupt
     path = make_cruise(tmp_path)
-    assert cli.main(["form", "-c", str(path)], docker=Sub(on_form=boom)) == 130
+    assert cli.main(["form", "-c", str(path)], docker=Sub(on_form=boom)) == 0
+    assert "form stopped" in capsys.readouterr().out
     before = signal.getsignal(signal.SIGTERM)
     assert cli.main(["form", "-c", str(path)], docker=Sub(on_form=lambda: os.kill(os.getpid(), signal.SIGTERM))) == 143
     assert signal.getsignal(signal.SIGTERM) == before
@@ -365,3 +374,13 @@ def test_upstream_ref_cleans_up_when_staging_fails(tmp_path, monkeypatch):
     fake = FakeDocker()
     assert cli.main(["build", "--context", str(c), "--upstream-ref", "x1"], docker=fake) == 2
     assert fake.calls == [] and not work[0].exists()
+
+
+def test_every_command_has_a_handler_and_the_other_way_round():
+    assert set(cli._HANDLERS) == set(cli.COMMANDS)
+
+
+def test_the_form_does_not_need_the_casts_files_but_does_need_docker_and_the_image(tmp_path):
+    path = make_cruise(tmp_path, ctd_present=False)           # a missing input must not stop the form
+    assert cli.main(["form", "-c", str(path)], docker=FakeDocker()) == 0
+    assert cli.main(["form", "-c", str(path)], docker=NoImageId()) == 2

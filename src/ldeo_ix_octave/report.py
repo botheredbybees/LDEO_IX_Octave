@@ -7,12 +7,13 @@ from pathlib import Path
 UNREADABLE = "unreadable record"
 
 
-def _warnings(results: Path, name: str) -> int:
+def _warnings(results: Path, name: str):
+    """The number of warning lines in the cast's log, or "" when there is no readable log (a blank, not a false 0)."""
     log = results / "V7" / f"{name}.log"
     try:
         text = log.read_text(encoding="utf-8", errors="replace")
     except OSError:
-        return 0
+        return ""
     return sum(1 for line in text.splitlines() if "warning" in line.lower())
 
 
@@ -33,7 +34,7 @@ def _load(path: Path):
     return record if isinstance(code, int) and not isinstance(code, bool) else None
 
 
-def _row(cast, status, record=None, warnings=0) -> dict:
+def _row(cast, status, record=None, warnings="") -> dict:
     record = record or {}
     return {"cast": cast.name, "station": cast.station, "status": status, "finished": _text(record, "ended"), "warnings": warnings,
             "image": _text(record, "image", "id").replace("sha256:", "")[:12], "upstream": _text(record, "upstream", "ref")[:7]}

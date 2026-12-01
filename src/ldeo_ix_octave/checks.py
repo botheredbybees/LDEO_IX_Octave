@@ -30,12 +30,20 @@ def check_cruise(cruise, stations=None, docker=None, tag=None) -> list:
     for cast in cruise.select(stations):
         problems += _check_cast(cruise, cast)
     if docker is not None:
-        unavailable = docker.available()
-        if unavailable:
-            problems.append(Problem("error", None, f"Docker is not usable: {unavailable}"))
-        elif not docker.has_image(tag):
-            problems.append(Problem("error", None, f"the image {tag} was not found; build it with 'ldeo-ix build' (or pull it with 'ldeo-ix pull')"))
+        problems += check_docker(docker, tag)
     return problems
+
+
+def check_docker(docker, tag) -> list:
+    """Docker usable first, then the image there, then the image has an id; the first thing wrong is the only thing said."""
+    unavailable = docker.available()
+    if unavailable:
+        return [Problem("error", None, f"Docker is not usable: {unavailable}")]
+    if not docker.has_image(tag):
+        return [Problem("error", None, f"the image {tag} was not found; build it with 'ldeo-ix build' (or pull it with 'ldeo-ix pull')")]
+    if not docker.image_id(tag):
+        return [Problem("error", None, f"the image {tag} has no id (is Docker running and the image built?)")]
+    return []
 
 
 def _check_cast(cruise, cast) -> list:

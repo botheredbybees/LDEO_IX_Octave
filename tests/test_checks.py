@@ -156,3 +156,12 @@ def test_a_nan_time_and_a_byte_order_mark_are_handled(tmp_path):
     nav = cruise.root / "nav" / "004.navtable"
     nav.write_bytes(b"\xef\xbb\xbf" + "\n".join(f"{t} -63.5 141.2" for t in range(-100, 2800, 10)).encode() + b"\n")
     assert checks.check_cruise(cruise) == []
+
+
+def test_an_image_without_an_id_is_one_error_in_check_cruise(tmp_path):
+    class NoId(FakeDocker):
+        def image_id(self, tag):
+            return ""
+    found = messages(checks.check_cruise(build(tmp_path), docker=NoId(), tag="t"))
+    assert len(found) == 1 and "image t has no id" in found[0]
+    assert checks.check_docker(FakeDocker(), "t") == []

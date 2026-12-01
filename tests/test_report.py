@@ -64,3 +64,17 @@ def test_an_unreadable_log_counts_no_warnings(tmp_path):
     runner.run_cruise(_cruise(tmp_path), FakeDocker(), "img", out=lambda *_: None)
     (tmp_path / "data" / "results" / "c4" / "V7" / "c4.log").write_bytes(b"\xff\xfe warning\n")
     assert report.collect(_cruise(tmp_path))[0]["status"] == "ok"
+
+
+def test_the_warnings_column_is_blank_when_there_is_no_log(tmp_path):
+    doc = copy.deepcopy(DOC)
+    c = copy.deepcopy(doc["casts"][0])
+    c.update({"station": 5, "name": "c5"})
+    doc["casts"].append(c)
+    cruise = parse_cruise(doc, tmp_path)
+    runner.run_cruise(cruise, FakeDocker(exit_codes={"c5": 1}), "img", stations=[5], out=lambda *_: None)
+    _write(tmp_path, "{broken")
+    rows = {r["cast"]: r for r in report.collect(cruise)}
+    assert rows["c4"]["warnings"] == "" and rows["c5"]["warnings"] == ""    # unreadable record; failed cast with no log
+    runner.run_cruise(cruise, FakeDocker(), "img", stations=[4], out=lambda *_: None)
+    assert {r["cast"]: r for r in report.collect(cruise)}["c4"]["warnings"] == 1

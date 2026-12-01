@@ -77,27 +77,14 @@ def _mount_problems(paths) -> list:
     return []
 
 
-def _docker_problems(docker, tag) -> list:
-    """Docker usable first, then the image there, then the image has an id; the first thing wrong is the only thing said."""
-    unavailable = docker.available()
-    if unavailable:
-        return [Problem("error", None, f"Docker is not usable: {unavailable}")]
-    if not docker.has_image(tag):
-        return [Problem("error", None, f"the image {tag} was not found; build it with 'ldeo-ix build' (or pull it with 'ldeo-ix pull')")]
-    if not docker.image_id(tag):
-        return [Problem("error", None, f"the image {tag} has no id (is Docker running and the image built?)")]
-    return []
-
-
 def _prepare(args, docker):
     """Load the cruise and gather every problem: the file's inputs, the mount paths, Docker and the image."""
     cruise = load_cruise(args.cruise)
     stations = _stations(args)
     selected = cruise.select(stations)                     # ConfigError for an unknown station
-    problems = checks.check_cruise(cruise, stations)
     root = Path(cruise.root)
+    problems = checks.check_cruise(cruise, stations, docker, _tag(cruise))
     problems += _mount_problems([root]) or _mount_problems([root / "results" / c.name for c in selected])
-    problems += _docker_problems(docker, _tag(cruise))
     return cruise, stations, selected, problems
 
 
@@ -195,7 +182,7 @@ def _form(args, docker) -> int:
     if not root.is_dir():
         problems.append(Problem("error", None, f"the root folder {root} does not exist or is not a folder"))
     problems += _mount_problems([root, work])
-    problems += _docker_problems(docker, _tag(cruise))
+    problems += checks.check_docker(docker, _tag(cruise))     # not check_cruise: the form is used before the casts' files are all in place
     if _print_problems(problems):
         return 2
     try:
@@ -204,8 +191,12 @@ def _form(args, docker) -> int:
         print(f"error: cannot create {work}: {exc.strerror or exc}", file=sys.stderr)
         return 2
     print(f"the form will be at http://localhost:{args.port}/ ; it writes into {work}; stop it with Ctrl-C")
-    with _terminate_as_exit():
-        return _rc(docker.run_form(_tag(cruise), root, work, args.port))
+    try:
+        with _terminate_as_exit():
+            return _rc(docker.run_form(_tag(cruise), root, work, args.port))
+    except KeyboardInterrupt:                              # Ctrl-C is how the form is stopped; run_form has already killed the container
+        print("form stopped")
+        return 0
 
 
 def _version(args, docker) -> int:
