@@ -1,6 +1,8 @@
 import json
 from pathlib import Path
 
+from ldeo_ix_octave.docker import form_argv
+
 
 class FakeDocker:
     exe = "docker"
@@ -33,6 +35,9 @@ class FakeDocker:
             (Path(results) / "V7" / f"{name}.mat").write_text("x")
             (Path(results) / "V7" / f"{name}.log").write_text("WARNING: one\nok\n")
         return rc
+
+    def run_form(self, tag, root, work, port):
+        return self.call(form_argv(self.exe, tag, root, work, port, 1000, 1000, "ldeo-ix-form-test"))
 
     def call(self, argv):
         self.calls.append(argv)

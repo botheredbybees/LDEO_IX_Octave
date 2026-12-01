@@ -1,0 +1,66 @@
+import json
+import copy
+from pathlib import Path
+
+from fakes import FakeDocker
+from ldeo_ix_octave import report, runner
+from ldeo_ix_octave.config import parse_cruise
+from test_jobspec import DOC
+
+
+def test_report_lists_run_failed_and_unrun_casts(tmp_path):
+    doc = copy.deepcopy(DOC)
+    for station in (5, 6):
+        c = copy.deepcopy(doc["casts"][0])
+        c.update({"station": station, "name": f"c{station}"})
+        doc["casts"].append(c)
+    cruise = parse_cruise(doc, tmp_path)
+    runner.run_cruise(cruise, FakeDocker(exit_codes={"c5": 1}), "img:ix15", stations=[4, 5], out=lambda *_: None)
+    rows = {r["cast"]: r for r in report.collect(cruise)}
+    assert rows["c4"]["status"] == "ok" and rows["c4"]["warnings"] == 1 and rows["c4"]["upstream"] == "ecfda32"
+    assert rows["c5"]["status"] == "FAILED (exit 1)"
+    assert rows["c6"]["status"] == "not run"
+    text = report.render(list(rows.values()))
+    assert "c4" in text and "FAILED" in text and "not run" in text
+
+
+def _cruise(tmp_path):
+    return parse_cruise(copy.deepcopy(DOC), tmp_path)
+
+
+def _write(tmp_path, text):
+    folder = tmp_path / "data" / "results" / "c4"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "provenance.json").write_bytes(text if isinstance(text, bytes) else text.encode())
+
+
+def test_a_corrupt_or_odd_record_is_shown_as_unreadable_and_never_crashes(tmp_path):
+    for text in ("{not json", "[]", "null", "42", b"\xff\xfe\x00", '{"exit_code": "x"}', '{"exit_code": true}', "{}",
+                 "[" * 100000):
+        _write(tmp_path, text)
+        row = report.collect(_cruise(tmp_path))[0]
+        assert row["status"] == "unreadable record", text
+        assert "unreadable record" in report.render([row])
+
+
+def test_a_record_with_missing_or_wrong_typed_fields_still_gives_a_row(tmp_path):
+    _write(tmp_path, json.dumps({"exit_code": 0, "image": "nope", "upstream": [], "ended": 5}))
+    row = report.collect(_cruise(tmp_path))[0]
+    assert row["status"] == "FAILED (no output)" and row["image"] == "" and row["upstream"] == "" and row["finished"] == ""
+
+
+def test_an_interrupted_cast_and_one_that_never_started(tmp_path):
+    _write(tmp_path, json.dumps({"exit_code": 130, "error": "interrupted", "container_started": True}))
+    assert report.collect(_cruise(tmp_path))[0]["status"] == "interrupted"
+    _write(tmp_path, json.dumps({"exit_code": 1, "error": "x", "container_started": False}))
+    assert report.collect(_cruise(tmp_path))[0]["status"] == "FAILED (not started)"
+
+
+def test_a_half_run_cruise_with_no_results_folder_reports_not_run(tmp_path):
+    assert report.collect(_cruise(tmp_path))[0]["status"] == "not run"
+
+
+def test_an_unreadable_log_counts_no_warnings(tmp_path):
+    runner.run_cruise(_cruise(tmp_path), FakeDocker(), "img", out=lambda *_: None)
+    (tmp_path / "data" / "results" / "c4" / "V7" / "c4.log").write_bytes(b"\xff\xfe warning\n")
+    assert report.collect(_cruise(tmp_path))[0]["status"] == "ok"

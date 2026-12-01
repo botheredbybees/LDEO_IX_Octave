@@ -91,6 +91,15 @@ class Docker:
     def run_cast(self, tag, root, results) -> int:
         name = f"ldeo-ix-{Path(results).name}-{secrets.token_hex(4)}"
         argv = run_argv(self.exe, tag, root, results, os.getuid(), os.getgid(), name)   # before the try: a bad path starts nothing, so nothing to kill
+        return self._call_and_kill_on_abort(argv, name)
+
+    def run_form(self, tag, root, work, port) -> int:
+        """Run the web form in the foreground on 127.0.0.1:port; Ctrl-C or a termination signal kills its container."""
+        name = f"ldeo-ix-form-{secrets.token_hex(4)}"
+        argv = form_argv(self.exe, tag, root, work, port, os.getuid(), os.getgid(), name)
+        return self._call_and_kill_on_abort(argv, name)
+
+    def _call_and_kill_on_abort(self, argv, name) -> int:
         try:
             return self.call(argv)
         except BaseException:

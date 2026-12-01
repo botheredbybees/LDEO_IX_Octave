@@ -1,0 +1,80 @@
+"""`ldeo-ix report`: one table per cruise, read from the provenance records. Needs no Docker and never raises on a bad record."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+UNREADABLE = "unreadable record"
+
+
+def _warnings(results: Path, name: str) -> int:
+    log = results / "V7" / f"{name}.log"
+    try:
+        text = log.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return 0
+    return sum(1 for line in text.splitlines() if "warning" in line.lower())
+
+
+def _text(record, *keys) -> str:
+    """A string found by following keys through nested dicts; "" when any step is missing or not what it should be."""
+    for key in keys:
+        record = record.get(key) if isinstance(record, dict) else None
+    return record if isinstance(record, str) else ""
+
+
+def _load(path: Path):
+    """The record as a dict with an integer exit_code, or None when the file is not a usable record."""
+    try:
+        record = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, RecursionError):
+        return None
+    code = record.get("exit_code") if isinstance(record, dict) else None
+    return record if isinstance(code, int) and not isinstance(code, bool) else None
+
+
+def _row(cast, status, record=None, warnings=0) -> dict:
+    record = record or {}
+    return {"cast": cast.name, "station": cast.station, "status": status, "finished": _text(record, "ended"), "warnings": warnings,
+            "image": _text(record, "image", "id").replace("sha256:", "")[:12], "upstream": _text(record, "upstream", "ref")[:7]}
+
+
+def collect(cruise) -> list:
+    rows = []
+    for cast in cruise.casts:
+        results = Path(cruise.root) / "results" / cast.name
+        record_path = results / "provenance.json"
+        try:
+            present = record_path.exists()
+        except OSError:
+            present = True
+        if not present:
+            rows.append(_row(cast, "not run"))
+            continue
+        record = _load(record_path)
+        if record is None:
+            rows.append(_row(cast, UNREADABLE))
+            continue
+        code = record["exit_code"]
+        try:
+            has_output = (results / "V7" / f"{cast.name}.mat").is_file()
+        except OSError:
+            has_output = False
+        if code == 0:
+            status = "ok" if has_output else "FAILED (no output)"
+        elif record.get("error") == "interrupted":
+            status = "interrupted"
+        elif record.get("container_started") is False:
+            status = "FAILED (not started)"
+        else:
+            status = f"FAILED (exit {code})"
+        rows.append(_row(cast, status, record, _warnings(results, cast.name)))
+    return rows
+
+
+def render(rows) -> str:
+    columns = [("cast", "cast"), ("station", "stn"), ("status", "status"), ("finished", "finished (UTC)"),
+               ("warnings", "warnings"), ("image", "image"), ("upstream", "upstream")]
+    table = [[title for _, title in columns]] + [[str(row[key]) for key, _ in columns] for row in rows]
+    widths = [max(len(line[i]) for line in table) for i in range(len(columns))]
+    return "\n".join("  ".join(cell.ljust(widths[i]) for i, cell in enumerate(line)).rstrip() for line in table)

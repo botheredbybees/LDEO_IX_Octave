@@ -147,3 +147,44 @@ def test_a_bad_path_starts_nothing_and_kills_nothing(monkeypatch, tmp_path):
     with pytest.raises(ConfigError):
         docker.Docker().run_cast("img", tmp_path / "a,b", tmp_path / "a,b" / "results" / "c4")
     assert killed == []
+
+
+def test_run_form_names_the_container_binds_localhost_and_kills_it_on_ctrl_c(monkeypatch, tmp_path):
+    ran, killed = [], []
+
+    def fake_call(argv):
+        ran.append(argv)
+        raise KeyboardInterrupt
+
+    def fake_run(argv, **kw):
+        killed.append((argv, kw))
+        return subprocess.CompletedProcess(argv, 0, "", "")
+    monkeypatch.setattr(docker.subprocess, "call", fake_call)
+    monkeypatch.setattr(docker.subprocess, "run", fake_run)
+    with pytest.raises(KeyboardInterrupt):
+        docker.Docker().run_form("img", tmp_path, tmp_path / "form_work", 8099)
+    argv = ran[0]
+    name = argv[argv.index("--name") + 1]
+    assert name.startswith("ldeo-ix-form-") and len(name) == len("ldeo-ix-form-") + 8
+    assert "127.0.0.1:8099:8080" in argv and argv[-1] == "img"
+    assert killed[0][0] == ["docker", "kill", name]
+
+
+def test_run_form_kills_on_a_termination_signal_and_not_on_a_normal_stop(monkeypatch, tmp_path):
+    killed = []
+    monkeypatch.setattr(docker.subprocess, "run", lambda argv, **kw: killed.append(argv))
+    monkeypatch.setattr(docker.subprocess, "call", lambda argv: 0)
+    assert docker.Docker().run_form("img", tmp_path, tmp_path / "w", 8080) == 0 and killed == []
+    monkeypatch.setattr(docker.subprocess, "call", _raise(SystemExit(143)))
+    with pytest.raises(SystemExit):
+        docker.Docker().run_form("img", tmp_path, tmp_path / "w", 8080)
+    assert len(killed) == 1 and killed[0][:2] == ["docker", "kill"]
+
+
+def test_run_form_with_a_bad_path_starts_nothing(monkeypatch, tmp_path):
+    seen = []
+    monkeypatch.setattr(docker.subprocess, "call", lambda argv: seen.append(argv))
+    monkeypatch.setattr(docker.subprocess, "run", lambda *a, **k: seen.append(a))
+    with pytest.raises(ConfigError):
+        docker.Docker().run_form("img", tmp_path, tmp_path / "a:b", 8080)
+    assert seen == []
