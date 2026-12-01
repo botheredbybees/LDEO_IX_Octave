@@ -155,8 +155,9 @@ def test_a_resume_carries_the_previous_record(tmp_path):
     assert old["image"] == first["image"] and old["upstream"] == first["upstream"] and old["octave"] == first["octave"]
     assert old["started"] == first["started"] and old["ended"] == first["ended"] and old["inputs"] == first["inputs"]
     assert old["set_cast_params_sha256"] == first["set_cast_params"]["sha256"]
-    assert set(old) == {"image", "upstream", "octave", "set_cast_params_sha256", "started", "ended", "exit_code",
-                        "from_step", "inputs", "resume_depth"}
+    assert old["set_cast_params_text"] == "p.x = 1;\n" and old["error"] is None
+    assert set(old) == {"image", "upstream", "octave", "set_cast_params_sha256", "set_cast_params_text", "started", "ended",
+                        "exit_code", "from_step", "inputs", "error", "resume_depth"}
 
 
 def test_a_resume_with_no_previous_record_says_so(tmp_path):
@@ -253,3 +254,119 @@ def test_the_summary_names_the_failed_stations(tmp_path):
     lines = []
     runner.run_cruise(cruise, FakeDocker(exit_codes={"c5": 1}), "img", out=lines.append)
     assert "1 of 2 cast(s) processed; failed: 5" in lines[-1]
+
+
+def _stale_run_files(folder):
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "run-info.json").write_text(json.dumps({"octave": "old octave", "upstream_ref": "oldref", "patches": ["old"]}))
+    (folder / "set_cast_params.m").write_text("p.old = 1;\n")
+
+
+def _assert_nothing_stale(rec):
+    assert rec["octave"] == "" and rec["upstream"]["ref"] == "" and rec["patches"] == []
+    assert "set_cast_params" not in rec and rec["container_started"] is False
+
+
+def test_a_malformed_resume_depth_in_the_old_record_is_survived_and_the_record_is_truthful(tmp_path):
+    cruise = two_cast_cruise(tmp_path)
+    folder = cruise.root / "results" / "c4"
+    _stale_run_files(folder)
+    (folder / "provenance.json").write_text(json.dumps({"cast": "c4", "exit_code": 0, "image": {"id": "sha256:a"},
+                                                        "resumed_from": {"resume_depth": "x"}, "set_cast_params": "junk"}))
+    result = runner.run_cast(cruise, cruise.casts[0], FakeDocker(), "img", from_step=7, out=lambda *_: None)
+    rec = _record(cruise)
+    assert result.exit_code == 0 and rec["resumed_from"]["resume_depth"] == 1 and rec["resumed_from"]["set_cast_params_sha256"] is None
+
+
+def test_a_failure_before_the_removals_does_not_use_stale_run_files(tmp_path, monkeypatch):
+    cruise = two_cast_cruise(tmp_path)
+    folder = cruise.root / "results" / "c4"
+    _stale_run_files(folder)
+
+    def boom(results):
+        raise RuntimeError("cannot read the old record")
+    monkeypatch.setattr(runner.provenance, "read_record", boom)
+    fake = FakeDocker()
+    result = runner.run_cast(cruise, cruise.casts[0], fake, "img", out=lambda *_: None)
+    rec = _record(cruise)
+    assert result.exit_code == 1 and fake.runs == [] and "cannot read the old record" in rec["error"]
+    _assert_nothing_stale(rec)
+
+
+def test_ctrl_c_while_reading_the_old_record_is_recorded_without_stale_data(tmp_path, monkeypatch):
+    cruise = two_cast_cruise(tmp_path)
+    folder = cruise.root / "results" / "c4"
+    _stale_run_files(folder)
+    monkeypatch.setattr(runner.provenance, "read_record", lambda results: (_ for _ in ()).throw(KeyboardInterrupt()))
+    try:
+        runner.run_cast(cruise, cruise.casts[0], FakeDocker(), "img", out=lambda *_: None)
+        raise AssertionError("not re-raised")
+    except KeyboardInterrupt:
+        pass
+    rec = _record(cruise)
+    assert rec["exit_code"] == 130 and rec["error"] == "interrupted"
+    _assert_nothing_stale(rec)
+
+
+def test_an_unlink_that_fails_leaves_the_stale_files_unused(tmp_path, monkeypatch):
+    cruise = two_cast_cruise(tmp_path)
+    folder = cruise.root / "results" / "c4"
+    _stale_run_files(folder)
+    (folder / "run.log").mkdir()                              # unlink of a directory raises
+    monkeypatch.setattr(runner, "STALE", ("run.log", "run-info.json", "set_cast_params.m", "provenance.json"))
+    fake = FakeDocker()
+    result = runner.run_cast(cruise, cruise.casts[0], fake, "img", out=lambda *_: None)
+    assert result.exit_code == 1 and fake.runs == []
+    _assert_nothing_stale(_record(cruise))
+
+
+def test_when_the_new_record_cannot_be_written_the_old_one_does_not_survive(tmp_path, monkeypatch):
+    cruise = two_cast_cruise(tmp_path)
+    folder = cruise.root / "results" / "c4"
+    folder.mkdir(parents=True)
+    (folder / "provenance.json").write_text(json.dumps({"cast": "c4", "exit_code": 0}))
+    (folder / "run.log").mkdir()
+    monkeypatch.setattr(runner, "STALE", ("run.log", "provenance.json"))   # the removal of the old record never happens
+    monkeypatch.setattr(runner.provenance, "write_record", lambda *a: (_ for _ in ()).throw(OSError("read-only")))
+    lines = []
+    result = runner.run_cast(cruise, cruise.casts[0], FakeDocker(), "img", out=lines.append)
+    assert result.exit_code == 1 and not (folder / "provenance.json").exists()
+    assert any("could not write provenance.json" in line for line in lines)
+
+
+def test_a_refused_attempt_does_not_break_the_resume_lineage(tmp_path):
+    cruise = two_cast_cruise(tmp_path)
+    runner.run_cast(cruise, cruise.casts[0], FakeDocker(), "img", out=lambda *_: None)
+
+    class NoId(FakeDocker):
+        def image_id(self, tag):
+            return ""
+
+    runner.run_cast(cruise, cruise.casts[0], NoId(), "img", from_step=7, out=lambda *_: None)
+    refused = _record(cruise)
+    assert refused["container_started"] is False and refused["resumed_from"]["image"]["id"] == "sha256:feedface"
+    runner.run_cast(cruise, cruise.casts[0], FakeDocker(), "img", from_step=7, out=lambda *_: None)
+    rec = _record(cruise)
+    assert rec["container_started"] is True and rec["resumed_from"]["image"]["id"] == "sha256:feedface"
+    assert rec["resumed_from"]["from_step"] == 1 and rec["resumed_from"]["exit_code"] == 0
+
+
+def test_a_refused_first_attempt_leaves_a_gap_that_is_visible(tmp_path):
+    cruise = two_cast_cruise(tmp_path)
+
+    class NoId(FakeDocker):
+        def image_id(self, tag):
+            return ""
+
+    runner.run_cast(cruise, cruise.casts[0], NoId(), "img", from_step=7, out=lambda *_: None)
+    runner.run_cast(cruise, cruise.casts[0], FakeDocker(), "img", from_step=7, out=lambda *_: None)
+    assert _record(cruise)["resumed_from"] is None
+
+
+def test_a_record_for_another_cast_is_not_used_as_the_previous_one(tmp_path):
+    cruise = two_cast_cruise(tmp_path)
+    folder = cruise.root / "results" / "c4"
+    folder.mkdir(parents=True)
+    (folder / "provenance.json").write_text(json.dumps({"cast": "c9", "exit_code": 0, "image": {"id": "sha256:other"}}))
+    runner.run_cast(cruise, cruise.casts[0], FakeDocker(), "img", from_step=7, out=lambda *_: None)
+    assert _record(cruise)["resumed_from"] is None

@@ -84,3 +84,37 @@ def test_a_failed_write_keeps_the_old_record(tmp_path):
         pass
     assert (tmp_path / "provenance.json").read_text() == "old"
     assert [p.name for p in tmp_path.iterdir()] == ["provenance.json"]
+
+
+def test_a_run_with_no_container_does_not_read_the_run_files_in_the_folder(tmp_path):
+    c = cruise()
+    object.__setattr__(c, "root", tmp_path)
+    results = tmp_path / "results" / "c4"
+    results.mkdir(parents=True)
+    (results / "run-info.json").write_text(json.dumps({"octave": "old", "upstream_ref": "old"}))
+    (results / "set_cast_params.m").write_text("old")
+    t0 = dt.datetime(2026, 12, 1, tzinfo=dt.timezone.utc)
+    rec = provenance.build_record(c, c.casts[0], results, t0, t0, 1, {"tag": "t", "id": ""}, 1, container_started=False, error="x")
+    assert rec["container_started"] is False and rec["octave"] == "" and rec["upstream"]["ref"] == "" and "set_cast_params" not in rec
+    assert provenance.build_record(c, c.casts[0], results, t0, t0, 0, {"tag": "t", "id": ""}, 1)["container_started"] is True
+
+
+def test_resumed_summary_never_raises_on_malformed_records():
+    for bad in ("x", None, [], {}, {"cast": "c4", "resumed_from": {"resume_depth": "x"}},
+                {"cast": "c4", "resumed_from": {"resume_depth": [1]}}, {"cast": "c4", "resumed_from": {"resume_depth": True}},
+                {"cast": "c4", "resumed_from": 5, "set_cast_params": "junk"}, {"cast": "c4", "set_cast_params": {"text": 7}}):
+        out = provenance.resumed_summary(bad, "c4")
+        assert out is None or out["resume_depth"] in (0, 1) and out["set_cast_params_text"] is None
+    assert provenance.resumed_summary({"cast": "c5"}, "c4") is None
+
+
+def test_resume_link_carries_the_lineage_past_a_never_started_attempt():
+    first = {"cast": "c4", "image": {"id": "sha256:a"}, "exit_code": 0, "container_started": True}
+    carried = provenance.resumed_summary(first, "c4")
+    refused = {"cast": "c4", "container_started": False, "image": {"id": ""}, "error": "e", "resumed_from": carried}
+    assert provenance.resume_link(refused, "c4") == carried
+    legacy = {"cast": "c4", "image": {"id": ""}, "error": "e", "resumed_from": carried}   # written before container_started existed
+    assert provenance.resume_link(legacy, "c4") == carried
+    assert provenance.resume_link({"cast": "c4", "container_started": False, "resumed_from": None}, "c4") is None
+    started_failed = {"cast": "c4", "image": {"id": "sha256:a"}, "error": "OSError: x", "exit_code": 1}
+    assert provenance.resume_link(started_failed, "c4")["image"] == {"id": "sha256:a"}

@@ -90,8 +90,9 @@ class Docker:
 
     def run_cast(self, tag, root, results) -> int:
         name = f"ldeo-ix-{Path(results).name}-{secrets.token_hex(4)}"
+        argv = run_argv(self.exe, tag, root, results, os.getuid(), os.getgid(), name)   # before the try: a bad path starts nothing, so nothing to kill
         try:
-            return self.call(run_argv(self.exe, tag, root, results, os.getuid(), os.getgid(), name))
+            return self.call(argv)
         except BaseException:
             # Ctrl-C (or any other abort) kills the docker client, not the container; --rm then removes it once it stops
             self._kill(name)

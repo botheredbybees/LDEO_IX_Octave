@@ -66,43 +66,74 @@ def read_record(results):
     return data or None
 
 
-def resumed_summary(old):
+def _usable(old, cast_name):
+    return isinstance(old, dict) and bool(old) and (cast_name is None or old.get("cast") == cast_name)
+
+
+def _depth(old):
+    """How many earlier runs this record itself resumed from. Anything malformed counts as a lost predecessor (1)."""
+    if "resumed_from" not in old:
+        return 0
+    chain = old["resumed_from"]
+    if isinstance(chain, dict):
+        n = chain.get("resume_depth")
+        return (n if isinstance(n, int) and not isinstance(n, bool) and 0 <= n < 10_000 else 0) + 1
+    return 1                            # it was a resume whose own predecessor was lost
+
+
+def resumed_summary(old, cast_name=None):
     """The compact part of an earlier record that a resumed run carries, or None when there is no usable earlier record.
 
-    Only the immediately previous run is kept; resume_depth says how many runs that one had itself resumed from."""
-    if not isinstance(old, dict) or not old:
+    Only the immediately previous run is kept; resume_depth says how many runs that one had itself resumed from.
+    Never raises: a malformed field is dropped to None. A record for a different cast is unusable."""
+    if not _usable(old, cast_name):
         return None
-    chain = old.get("resumed_from", ...)
-    if chain is ...:
-        depth = 0
-    elif isinstance(chain, dict):
-        depth = int(chain.get("resume_depth", 0)) + 1
-    else:
-        depth = 1                       # it was a resume whose own predecessor was lost
     params = old.get("set_cast_params")
+    params = params if isinstance(params, dict) else {}
+    text = params.get("text")
     return {
         "image": old.get("image"),
         "upstream": old.get("upstream"),
         "octave": old.get("octave"),
-        "set_cast_params_sha256": params.get("sha256") if isinstance(params, dict) else None,
+        "set_cast_params_sha256": params.get("sha256"),
+        "set_cast_params_text": text if isinstance(text, str) else None,
         "started": old.get("started"),
         "ended": old.get("ended"),
         "exit_code": old.get("exit_code"),
         "from_step": old.get("from_step"),
         "inputs": old.get("inputs"),
-        "resume_depth": depth,
+        "error": old.get("error"),
+        "resume_depth": _depth(old),
     }
 
 
-_UNSET = object()
+def _never_started(old):
+    if old.get("container_started") is False:
+        return True
+    image = old.get("image")                       # records written before container_started existed
+    return "container_started" not in old and bool(old.get("error")) and not (isinstance(image, dict) and image.get("id"))
+
+
+def resume_link(old, cast_name=None):
+    """What a run resumed from step 2 or later records as resumed_from.
+
+    An attempt that never started a container (refused, or failed before it) did not change the profile, so it must not
+    break the lineage: its own resumed_from is carried forward instead of summarising it."""
+    if not _usable(old, cast_name):
+        return None
+    if _never_started(old):
+        carried = old.get("resumed_from")
+        return carried if isinstance(carried, dict) else None
+    return resumed_summary(old, cast_name)
 
 
 def build_record(cruise, cast, results, started, ended, exit_code, image, from_step,
-                 inputs_before=None, inputs_after=None, resumed_from=_UNSET, error=None) -> dict:
+                 inputs_before=None, inputs_after=None, resumed_from=None, error=None, container_started=True) -> dict:
     """inputs_before/inputs_after: hash_inputs() taken before and after the run (hashed now when not given).
-    resumed_from: resumed_summary() of the earlier record, or None when there was none; left out when not passed."""
+    resumed_from: resume_link() of the earlier record; None means there was none. It is recorded when from_step > 1.
+    container_started False: no container ran, so run-info.json and set_cast_params.m in the folder are not this run's and are not read."""
     results = Path(results)
-    info = _read_json(results / "run-info.json")
+    info = _read_json(results / "run-info.json") if container_started else {}
     params = results / "set_cast_params.m"
     inputs = inputs_before if inputs_before is not None else hash_inputs(cruise, cast)
     record = {
@@ -118,6 +149,7 @@ def build_record(cruise, cast, results, started, ended, exit_code, image, from_s
         "in_image_package_version": info.get("package_version", ""),
         "from_step": from_step,
         "exit_code": exit_code,
+        "container_started": bool(container_started),
         "started": _iso(started),
         "ended": _iso(ended),
         "seconds": int(round((ended - started).total_seconds())),
@@ -125,12 +157,12 @@ def build_record(cruise, cast, results, started, ended, exit_code, image, from_s
     }
     if inputs_after is not None:
         record["inputs_changed_during_run"] = [rel for rel in inputs if inputs[rel] != inputs_after.get(rel)]
-    if resumed_from is not _UNSET:
+    if from_step > 1:
         record["resumed_from"] = resumed_from
     if error:
         record["error"] = error
     try:
-        text = params.read_text(encoding="utf-8", errors="replace") if params.is_file() else None
+        text = params.read_text(encoding="utf-8", errors="replace") if container_started and params.is_file() else None
     except OSError:
         text = None
     if text is not None:

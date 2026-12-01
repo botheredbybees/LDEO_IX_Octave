@@ -31,11 +31,13 @@ def run_cast(cruise, cast, docker, tag, from_step=1, out=print) -> CastResult:
     code, error, interrupt = 1, None, None
     image = {"tag": tag, "id": ""}
     before = None
-    resumed = provenance._UNSET
+    resumed = None
+    container_started = False
     try:
         results.mkdir(parents=True, exist_ok=True)
-        if from_step > 1:                                    # read the earlier record before it is removed
-            resumed = provenance.resumed_summary(provenance.read_record(results))
+        old = provenance.read_record(results)                # read the earlier record before it is removed; never raises
+        if from_step > 1:
+            resumed = provenance.resume_link(old, cast.name)   # tolerant and pure, so worked out before anything can fail
         for name in STALE:
             (results / name).unlink(missing_ok=True)
         (results / "job.json").write_text(json.dumps(jobspec.job_for(cruise, cast, from_step), indent=2) + "\n", encoding="utf-8")
@@ -46,6 +48,7 @@ def run_cast(cruise, cast, docker, tag, from_step=1, out=print) -> CastResult:
         else:
             before = provenance.hash_inputs(cruise, cast)
             started = _now()
+            container_started = True
             code = docker.run_cast(image["id"], cruise.root, results)   # by id: the record names the image that really ran
     except Exception as exc:                                 # one cast's failure must not abort the batch
         code, error = 1, f"{type(exc).__name__}: {exc}"
@@ -62,10 +65,15 @@ def run_cast(cruise, cast, docker, tag, from_step=1, out=print) -> CastResult:
     seconds = 0
     try:
         record = provenance.build_record(cruise, cast, results, started, ended, code, image, from_step,
-                                         inputs_before=before, inputs_after=after, resumed_from=resumed, error=error)
+                                         inputs_before=before, inputs_after=after, resumed_from=resumed, error=error,
+                                         container_started=container_started)
         seconds = record["seconds"]
         provenance.write_record(results, record)
     except Exception as exc:
+        try:                                                 # never leave an old record that claims an old result
+            (results / "provenance.json").unlink(missing_ok=True)
+        except OSError:
+            pass
         if interrupt is None:
             out(f"error: cast {cast.station} ({cast.name}): could not write provenance.json: {exc}")
             code = code or 1

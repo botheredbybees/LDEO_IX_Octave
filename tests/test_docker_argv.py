@@ -138,3 +138,12 @@ def test_check_mount_path_is_public_and_returns_the_absolute_path(tmp_path, monk
     for bad in ("/a:b", "/a,b"):
         with pytest.raises(ConfigError):
             docker.check_mount_path(bad)
+
+
+def test_a_bad_path_starts_nothing_and_kills_nothing(monkeypatch, tmp_path):
+    killed = []
+    monkeypatch.setattr(docker.subprocess, "run", lambda *a, **k: killed.append(a))
+    monkeypatch.setattr(docker.subprocess, "call", lambda argv: killed.append(argv))
+    with pytest.raises(ConfigError):
+        docker.Docker().run_cast("img", tmp_path / "a,b", tmp_path / "a,b" / "results" / "c4")
+    assert killed == []
