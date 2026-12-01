@@ -186,9 +186,14 @@ def test_from_step_outside_1_to_17_runs_nothing(tmp_path, step, capsys):
     assert fake.runs == [] and "--from-step" in capsys.readouterr().err
 
 
-def test_from_step_17_is_accepted(tmp_path):
-    fake = FakeDocker()
-    assert cli.main(["run", "-c", str(make_cruise(tmp_path)), "--from-step", "17"], docker=fake) == 0 and fake.runs == ["c4"]
+def test_from_step_17_is_accepted_when_the_checkpoint_exists(tmp_path, capsys):
+    fake, path = FakeDocker(), make_cruise(tmp_path)
+    assert cli.main(["run", "-c", str(path), "--from-step", "17"], docker=fake) == 2 and fake.runs == []
+    assert "cannot resume at step 17" in capsys.readouterr().out
+    checkpoints = tmp_path / "data" / "results" / "c4" / "checkpoints"
+    checkpoints.mkdir(parents=True)
+    (checkpoints / "c4_16.mat").write_text("x")
+    assert cli.main(["run", "-c", str(path), "--from-step", "17"], docker=fake) == 0 and fake.runs == ["c4"]
 
 
 def test_a_repeated_cast_runs_once(tmp_path):

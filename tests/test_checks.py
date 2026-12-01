@@ -165,3 +165,23 @@ def test_an_image_without_an_id_is_one_error_in_check_cruise(tmp_path):
     found = messages(checks.check_cruise(build(tmp_path), docker=NoId(), tag="t"))
     assert len(found) == 1 and "image t has no id" in found[0]
     assert checks.check_docker(FakeDocker(), "t") == []
+
+
+def test_resuming_needs_the_previous_steps_checkpoint(tmp_path):
+    cruise = build(tmp_path)
+    assert checks.check_resume(cruise, cruise.casts, 1) == []
+    problems = checks.check_resume(cruise, cruise.casts, 16)
+    assert len(problems) == 1 and problems[0].level == "error" and "c4_15.mat" in problems[0].message
+    (cruise.root / "results" / "c4" / "checkpoints").mkdir(parents=True)
+    (cruise.root / "results" / "c4" / "checkpoints" / "c4_15.mat").write_text("x")
+    assert checks.check_resume(cruise, cruise.casts, 16) == []
+
+
+def test_a_link_that_leaves_the_root_is_an_error_at_check_time(tmp_path):
+    cruise = build(tmp_path)
+    outside = tmp_path / "elsewhere.hex"
+    outside.write_text("x")
+    link = cruise.root / "ctd" / "004.hex"
+    link.unlink()
+    link.symlink_to(outside)
+    assert any("link that leaves the root" in m for m in messages(checks.check_cruise(cruise)))

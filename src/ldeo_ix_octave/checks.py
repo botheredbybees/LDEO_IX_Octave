@@ -4,6 +4,7 @@ from __future__ import annotations
 import datetime as dt
 import math
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Optional
 
 from ldeo_ix_octave import pd0
@@ -46,6 +47,21 @@ def check_docker(docker, tag) -> list:
     return []
 
 
+def check_resume(cruise, selected, from_step) -> list:
+    """`run --from-step K` (K > 1) needs the checkpoint written after step K-1. Without it LDEO_IX falls back to an earlier
+    checkpoint or to step 1 and reprocesses, while the provenance record would still say it resumed at K."""
+    if from_step <= 1:
+        return []
+    out = []
+    for cast in selected:
+        needed = Path(cruise.root) / "results" / cast.name / "checkpoints" / f"{cast.name}_{from_step - 1}.mat"
+        if not needed.is_file():
+            out.append(Problem("error", cast.station,
+                               f"cannot resume at step {from_step}: results/{cast.name}/checkpoints/{cast.name}_{from_step - 1}.mat "
+                               f"does not exist (run the cast from step 1 first, and do not delete its checkpoints)"))
+    return out
+
+
 def _check_cast(cruise, cast) -> list:
     out = []
 
@@ -57,6 +73,9 @@ def _check_cast(cruise, cast) -> list:
         try:
             if not path.is_file():
                 err(f"{what} not found: {rel}")
+                return None
+            if not path.resolve().is_relative_to(Path(cruise.root).resolve()):
+                err(f"{what} is a link that leaves the root folder (the container cannot see it): {rel}")
                 return None
             with path.open("rb"):
                 pass

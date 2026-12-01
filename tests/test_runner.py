@@ -388,3 +388,16 @@ def test_a_docker_client_that_cannot_start_does_not_break_the_resume_lineage(tmp
     runner.run_cruise(cruise, FakeDocker(), "img", stations=[4], from_step=7, out=lambda *_: None)
     record = json.loads((cruise.root / "results" / "c4" / "provenance.json").read_text())
     assert record["resumed_from"]["image"]["id"] == first_id and record["resumed_from"]["from_step"] == 1
+
+
+def test_a_refused_cast_without_a_run_log_does_not_point_to_one(tmp_path):
+    cruise = two_cast_cruise(tmp_path)
+    lines = []
+
+    class Refuses(FakeDocker):
+        def run_cast(self, tag, root, results):
+            return 2                                   # refused: the image wrote nothing
+
+    runner.run_cruise(cruise, Refuses(), "img", stations=[4], out=lines.append)
+    failed = [l for l in lines if "FAILED" in l][0]
+    assert "see the error message above" in failed and "run.log" not in failed

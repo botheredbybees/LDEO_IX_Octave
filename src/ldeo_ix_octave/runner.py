@@ -89,7 +89,12 @@ def run_cruise(cruise, docker, tag, stations=None, from_step=1, out=print):
         out(f"== cast {cast.station} ({cast.name}) ==")
         result = run_cast(cruise, cast, docker, tag, from_step, out)
         done.append(result)
-        out(f"-- cast {cast.station}: {'ok' if result.exit_code == 0 else f'FAILED (exit {result.exit_code}); see {result.results}/run.log'} in {result.seconds} s")
+        if result.exit_code == 0:
+            verdict = "ok"
+        else:
+            where = f"see {result.results}/run.log" if (result.results / "run.log").is_file() else "see the error message above"
+            verdict = f"FAILED (exit {result.exit_code}); {where}"
+        out(f"-- cast {cast.station}: {verdict} in {result.seconds} s")
     failed = [r for r in done if r.exit_code != 0]
     out(f"{len(done) - len(failed)} of {len(done)} cast(s) processed" + (f"; failed: {', '.join(str(r.station) for r in failed)}" if failed else ""))
     return (1 if failed else 0), done

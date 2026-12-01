@@ -126,7 +126,8 @@ def _run(args, docker) -> int:
     if not 1 <= args.from_step <= 17:
         print("error: --from-step must be between 1 and 17", file=sys.stderr)
         return 2
-    cruise, stations, _, problems = _prepare(args, docker)
+    cruise, stations, selected, problems = _prepare(args, docker)
+    problems += checks.check_resume(cruise, selected, args.from_step)
     if _print_problems(problems):
         print("nothing was run: fix the errors above (see 'ldeo-ix check')", file=sys.stderr)
         return 2
