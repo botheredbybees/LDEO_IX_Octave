@@ -258,3 +258,39 @@ def test_a_four_column_nav_table_with_fields_per_line_3_is_an_error_naming_the_f
     cruise = build(tmp_path, nav_rows=[f"{t} -63.5 141.2 7" for t in range(-100, 2800, 10)])
     ms = messages(checks.check_cruise(cruise))
     assert any("not all-numeric or are out of range" in m and "first at line 1" in m for m in ms), ms
+
+
+HEX_HEADER = "* Sea-Bird SBE 9 Data File:\n* FileName = x.hex\n* System UTC = {when}\n* NMEA UTC (Time) = Jun 17 2026  01:00:00\n*END*\n00AA\n"
+
+
+def _hex_cruise(tmp_path, when):
+    cruise = build(tmp_path)
+    (cruise.root / "ctd" / "004.hex").write_text(HEX_HEADER.format(when=when) if when else "* Sea-Bird\n*END*\n00AA\n")
+    return cruise
+
+
+def test_a_hex_time_far_from_time_start_is_a_warning_naming_both_times(tmp_path):
+    cruise = _hex_cruise(tmp_path, "Jun 17 2026 01:13:00")                      # time.start is 01:10:00
+    ms = messages(checks.check_cruise(cruise), "warning")
+    assert any("the CTD's first scan time is 2026-06-17 01:13:00 but time.start is 2026-06-17 01:10:00" in m
+               and "with the quick-convert route time.start must be the CTD's first scan" in m for m in ms), ms
+    assert not messages(checks.check_cruise(cruise))                             # a warning, not an error
+
+
+def test_a_hex_time_within_ten_seconds_of_time_start_is_silent(tmp_path):
+    for when in ("Jun 17 2026 01:10:00", "Jun 17 2026 01:10:10", "Jun 17 2026 01:09:50"):
+        assert checks.check_cruise(_hex_cruise(tmp_path / when.replace(":", ""), when)) == [], when
+    assert any("first scan time" in m for m in messages(checks.check_cruise(_hex_cruise(tmp_path / "late", "Jun 17 2026 01:10:11")), "warning"))
+
+
+def test_a_hex_file_without_a_usable_system_utc_line_is_silent(tmp_path):
+    assert checks.check_cruise(_hex_cruise(tmp_path / "none", None)) == []
+    assert checks.check_cruise(_hex_cruise(tmp_path / "junk", "not a time")) == []
+    assert checks.check_cruise(_hex_cruise(tmp_path / "month", "Foo 17 2026 01:13:00")) == []
+    assert checks.check_cruise(_hex_cruise(tmp_path / "day", "Jun 40 2026 01:13:00")) == []
+
+
+def test_only_the_first_200_lines_of_the_hex_file_are_read(tmp_path):
+    cruise = build(tmp_path)
+    (cruise.root / "ctd" / "004.hex").write_text("* x\n" * 300 + HEX_HEADER.format(when="Jun 17 2026 03:00:00"))
+    assert checks.check_cruise(cruise) == []

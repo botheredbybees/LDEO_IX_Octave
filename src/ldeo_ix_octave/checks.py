@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import datetime as dt
 import math
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
@@ -93,6 +94,39 @@ def _inputs_changed_since_checkpoints(cruise, cast, results) -> str:
     return ", ".join(differ)
 
 
+_MONTHS = {m: i for i, m in enumerate(("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"), 1)}
+_SYSTEM_UTC = re.compile(rb"^\*\s*System UTC\s*=\s*([A-Za-z]{3})\s+(\d{1,2})\s+(\d{4})\s+(\d{1,2}):(\d{2}):(\d{2})\s*$")
+HEX_TIME_TOLERANCE = 10   # seconds between the hex file's first-scan time and time.start before `check` warns
+
+
+def _hex_system_utc(path):
+    """The time of the `* System UTC = Jun 17 2024 08:08:07` header line of a Sea-Bird hex file (read from its first 200 lines only),
+    or None when the line is absent, malformed or not a real date."""
+    try:
+        with path.open("rb") as fh:
+            for number, line in enumerate(fh, 1):
+                if number > 200:
+                    break
+                found = _SYSTEM_UTC.match(line.rstrip(b"\r\n"))
+                if found:
+                    month, day, year, hour, minute, second = found.groups()
+                    return dt.datetime(int(year), _MONTHS[month.decode().lower()], int(day), int(hour), int(minute), int(second), tzinfo=_UTC)
+    except (OSError, KeyError, ValueError):
+        pass
+    return None
+
+
+def _check_hex_time(cast, path) -> list:
+    """With the quick-convert route (a hex file) time.start must be the CTD's first scan, which the hex header gives as System UTC."""
+    first = _hex_system_utc(path)
+    if first is None or abs((first - cast.start).total_seconds()) <= HEX_TIME_TOLERANCE:
+        return []
+    fmt = "%Y-%m-%d %H:%M:%S"
+    return [Problem("warning", cast.station,
+                    f"the CTD's first scan time is {first:{fmt}} but time.start is {cast.start:{fmt}}: with the quick-convert route "
+                    "time.start must be the CTD's first scan (the `* System UTC` line of the hex file)")]
+
+
 def _check_cast(cruise, cast) -> list:
     out = []
 
@@ -118,8 +152,10 @@ def _check_cast(cruise, cast) -> list:
     down = need(cast.ladcp_down, "LADCP down-looker file")
     up = need(cast.ladcp_up, "LADCP up-looker file") if cast.ladcp_up else None
     if cast.ctd_hex:
-        need(cast.ctd_hex, "CTD hex file")
+        hex_path = need(cast.ctd_hex, "CTD hex file")
         need(cast.ctd_xmlcon, "CTD XMLCON file")
+        if hex_path is not None:
+            out += _check_hex_time(cast, hex_path)
     if cast.ctd_cnv:
         need(cast.ctd_cnv, "CTD cnv file")
     nav = need(cast.nav, "navigation table")
